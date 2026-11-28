@@ -393,24 +393,27 @@ type CreateOrgRequest struct {
 }
 
 type CreateSequenceRequest struct {
-	ListId       string `json:"list_id,optional"` // Optional - use entry rules instead
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	TriggerEvent string `json:"trigger_event,optional,default=manual"`
-	SequenceType string `json:"sequence_type,optional,default=lifecycle"` // lifecycle or transactional
-	IsActive     *bool  `json:"is_active,optional"`                       // Omitted starts it active
+	ListId       string   `json:"list_id,optional"` // Optional - use entry rules instead
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	TriggerEvent string   `json:"trigger_event,optional,default=manual"`
+	SequenceType string   `json:"sequence_type,optional,default=lifecycle"` // lifecycle or transactional
+	IsActive     *bool    `json:"is_active,optional"`                       // Omitted starts it active
+	ExitTags     []string `json:"exit_tags,optional"`                       // Tags that end a contact's run of it when added to them, e.g. ["customer"]
 }
 
 type CreateTemplateRequest struct {
-	SequenceId   string  `json:"sequence_id"`
-	Position     int     `json:"position"`
-	DelayHours   int     `json:"delay_hours"`
-	Subject      string  `json:"subject"`
-	HtmlBody     string  `json:"html_body"`
-	PlainText    string  `json:"plain_text,optional"`
-	TemplateType string  `json:"template_type,optional,default=simple"` // none, simple, branded
-	IsActive     bool    `json:"is_active,optional,default=true"`
-	DesignId     *string `json:"design_id,optional"` // Optional reference to email design
+	SequenceId    string  `json:"sequence_id"`
+	Position      int     `json:"position"`
+	DelayHours    int     `json:"delay_hours"`
+	Subject       string  `json:"subject"`
+	HtmlBody      string  `json:"html_body"`
+	PlainText     string  `json:"plain_text,optional"`
+	TemplateType  string  `json:"template_type,optional,default=simple"` // none, simple, branded
+	IsActive      bool    `json:"is_active,optional,default=true"`
+	DesignId      *string `json:"design_id,optional"`       // Optional reference to email design
+	SendIfTag     string  `json:"send_if_tag,optional"`     // Sent only to a contact who has this tag when its time comes, else skipped
+	SendUnlessTag string  `json:"send_unless_tag,optional"` // Skipped for a contact who has this tag when its time comes
 }
 
 type CreateTransactionalEmailRequest struct {
@@ -2390,6 +2393,7 @@ type SequenceInfo struct {
 	OnCompletionSequenceId   string          `json:"on_completion_sequence_id,optional"`   // Chain to another sequence on completion
 	OnCompletionSequenceName string          `json:"on_completion_sequence_name,optional"` // Name of the chained sequence
 	EntryRules               []EntryRuleInfo `json:"entry_rules,optional"`
+	ExitTags                 []string        `json:"exit_tags"` // Tags that end a contact's run of it when added to them
 	CreatedAt                string          `json:"created_at"`
 }
 
@@ -2516,17 +2520,19 @@ type SuppressedEmailInfo struct {
 }
 
 type TemplateInfo struct {
-	Id           string  `json:"id"`
-	SequenceId   string  `json:"sequence_id"`
-	Position     int     `json:"position"`
-	DelayHours   int     `json:"delay_hours"`
-	Subject      string  `json:"subject"`
-	HtmlBody     string  `json:"html_body"`
-	PlainText    string  `json:"plain_text,optional"`
-	TemplateType string  `json:"template_type"` // none, simple, branded
-	IsActive     bool    `json:"is_active"`
-	DesignId     *string `json:"design_id,optional"` // Optional reference to email design
-	CreatedAt    string  `json:"created_at"`
+	Id            string  `json:"id"`
+	SequenceId    string  `json:"sequence_id"`
+	Position      int     `json:"position"`
+	DelayHours    int     `json:"delay_hours"`
+	Subject       string  `json:"subject"`
+	HtmlBody      string  `json:"html_body"`
+	PlainText     string  `json:"plain_text,optional"`
+	TemplateType  string  `json:"template_type"` // none, simple, branded
+	IsActive      bool    `json:"is_active"`
+	DesignId      *string `json:"design_id,optional"` // Optional reference to email design
+	SendIfTag     string  `json:"send_if_tag"`        // Sent only to a contact who has this tag; '' none
+	SendUnlessTag string  `json:"send_unless_tag"`    // Skipped for a contact who has this tag; '' none
+	CreatedAt     string  `json:"created_at"`
 }
 
 type TestWebhookRequest struct {
@@ -2786,15 +2792,16 @@ type UpdateSendingPathwayRequest struct {
 }
 
 type UpdateSequenceRequest struct {
-	Id                     string  `path:"id"`
-	Name                   string  `json:"name,optional"`
-	ListId                 *string `json:"list_id,optional"` // Change which list this sequence belongs to
-	TriggerEvent           string  `json:"trigger_event,optional"`
-	SequenceType           string  `json:"sequence_type,optional"` // lifecycle or transactional
-	IsActive               bool    `json:"is_active,optional"`
-	SendHour               *int    `json:"send_hour,optional"`                 // Hour of day (0-23) to send emails
-	SendTimezone           string  `json:"send_timezone,optional"`             // Timezone for send_hour
-	OnCompletionSequenceId *string `json:"on_completion_sequence_id,optional"` // Chain to another sequence (null to clear)
+	Id                     string    `path:"id"`
+	Name                   string    `json:"name,optional"`
+	ListId                 *string   `json:"list_id,optional"` // Change which list this sequence belongs to
+	TriggerEvent           string    `json:"trigger_event,optional"`
+	SequenceType           string    `json:"sequence_type,optional"` // lifecycle or transactional
+	IsActive               bool      `json:"is_active,optional"`
+	SendHour               *int      `json:"send_hour,optional"`                 // Hour of day (0-23) to send emails
+	SendTimezone           string    `json:"send_timezone,optional"`             // Timezone for send_hour
+	OnCompletionSequenceId *string   `json:"on_completion_sequence_id,optional"` // Chain to another sequence (null to clear)
+	ExitTags               *[]string `json:"exit_tags,optional"`                 // Tags that end a contact's run of it when added to them, e.g. ["customer"]; [] clears, omitted keeps
 }
 
 type UpdateSettingsResponse struct {
@@ -2803,15 +2810,17 @@ type UpdateSettingsResponse struct {
 }
 
 type UpdateTemplateRequest struct {
-	Id           string  `path:"id"`
-	Position     int     `json:"position,optional"`
-	DelayHours   int     `json:"delay_hours,optional"`
-	Subject      string  `json:"subject,optional"`
-	HtmlBody     string  `json:"html_body,optional"`
-	PlainText    string  `json:"plain_text,optional"`
-	TemplateType string  `json:"template_type,optional"` // none, simple, branded
-	IsActive     bool    `json:"is_active,optional"`
-	DesignId     *string `json:"design_id,optional"` // Optional reference to email design
+	Id            string  `path:"id"`
+	Position      int     `json:"position,optional"`
+	DelayHours    int     `json:"delay_hours,optional"`
+	Subject       string  `json:"subject,optional"`
+	HtmlBody      string  `json:"html_body,optional"`
+	PlainText     string  `json:"plain_text,optional"`
+	TemplateType  string  `json:"template_type,optional"` // none, simple, branded
+	IsActive      bool    `json:"is_active,optional"`
+	DesignId      *string `json:"design_id,optional"`       // Optional reference to email design
+	SendIfTag     *string `json:"send_if_tag,optional"`     // Sent only to a contact who has this tag when its time comes, else skipped; "" clears, omitted keeps
+	SendUnlessTag *string `json:"send_unless_tag,optional"` // Skipped for a contact who has this tag when its time comes; "" clears, omitted keeps
 }
 
 type UpdateTransactionalEmailRequest struct {

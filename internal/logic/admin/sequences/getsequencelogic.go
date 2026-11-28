@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/outlet-sh/outlet/internal/access"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -58,15 +59,17 @@ func (l *GetSequenceLogic) GetSequence(req *types.GetSequenceRequest) (resp *typ
 	templateInfos := make([]types.TemplateInfo, 0, len(templates))
 	for _, t := range templates {
 		templateInfos = append(templateInfos, types.TemplateInfo{
-			Id:           t.ID,
-			SequenceId:   t.SequenceID.String,
-			Position:     int(t.Position),
-			DelayHours:   int(t.DelayHours),
-			Subject:      t.Subject,
-			HtmlBody:     t.HtmlBody,
-			TemplateType: t.TemplateType.String,
-			IsActive:     t.IsActive.Int64 == 1,
-			CreatedAt:    utils.FormatNullString(t.CreatedAt),
+			Id:            t.ID,
+			SequenceId:    t.SequenceID.String,
+			Position:      int(t.Position),
+			DelayHours:    int(t.DelayHours),
+			Subject:       t.Subject,
+			HtmlBody:      t.HtmlBody,
+			TemplateType:  t.TemplateType.String,
+			IsActive:      t.IsActive.Int64 == 1,
+			SendIfTag:     t.SendIfTag,
+			SendUnlessTag: t.SendUnlessTag,
+			CreatedAt:     utils.FormatNullString(t.CreatedAt),
 		})
 	}
 
@@ -133,6 +136,7 @@ func (l *GetSequenceLogic) GetSequence(req *types.GetSequenceRequest) (resp *typ
 			OnCompletionSequenceId:   onCompletionSequenceId,
 			OnCompletionSequenceName: onCompletionSequenceName,
 			EntryRules:               entryRules,
+			ExitTags:                 email.ExitTags(sequence.ExitTags),
 			CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 		},
 		Templates: templateInfos,

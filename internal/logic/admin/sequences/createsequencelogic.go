@@ -81,6 +81,10 @@ func (l *CreateSequenceLogic) CreateSequence(req *types.CreateSequenceRequest) (
 		l.Errorf("Failed to create sequence: %v", err)
 		return nil, err
 	}
+	exitTags, err := email.SetExitTags(l.ctx, l.svcCtx.DB, sequence.ID, req.ExitTags)
+	if err != nil {
+		return nil, err
+	}
 
 	var listIDStr string
 	var listSlug, listName string
@@ -116,6 +120,7 @@ func (l *CreateSequenceLogic) CreateSequence(req *types.CreateSequenceRequest) (
 		IsActive:     sequence.IsActive.Int64 == 1,
 		SendHour:     sendHour,
 		SendTimezone: sendTimezone,
+		ExitTags:     exitTags,
 		CreatedAt:    utils.FormatNullString(sequence.CreatedAt),
 	}, nil
 }

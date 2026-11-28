@@ -402,6 +402,7 @@ type EmailSequence struct {
 	WindowEndHour          int64          `json:"window_end_hour"`
 	TrackOpens             int64          `json:"track_opens"`
 	TrackClicks            int64          `json:"track_clicks"`
+	ExitTags               string         `json:"exit_tags"`
 	AuthoredBy             string         `json:"authored_by"`
 }
 
@@ -419,6 +420,8 @@ type EmailTemplate struct {
 	IsActive        sql.NullInt64  `json:"is_active"`
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
 	CreatedAt       sql.NullString `json:"created_at"`
+	SendIfTag       string         `json:"send_if_tag"`
+	SendUnlessTag   string         `json:"send_unless_tag"`
 }
 
 type EmailTemplateTranslation struct {

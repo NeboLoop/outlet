@@ -254,9 +254,11 @@ func (s *SequenceService) SubscriptionActivated(ctx context.Context, contactID s
 	)
 }
 
-// TagAdded starts every sequence whose entry rule waits on this tag. The store
-// calls it whenever a contact is given a tag it didn't have.
+// TagAdded ends the contact's runs of the sequences that name this tag among
+// their exit tags, then starts every sequence whose entry rule waits on it.
+// The store calls it whenever a contact is given a tag it didn't have.
 func (s *SequenceService) TagAdded(ctx context.Context, contactID, tag string) {
+	s.exitOnTag(ctx, contactID, tag)
 	if err := s.runEntryRules(ctx, TriggerTagAdded, tag, contactID); err != nil {
 		logx.Errorf("Entry rules for tag %q on contact %s: %v", tag, contactID, err)
 	}
@@ -323,6 +325,11 @@ func (s *SequenceService) StartSequenceByID(ctx context.Context, contactID strin
 	if err == nil {
 		// Already in sequence
 		logx.Infof("Contact %s already in sequence %s", contactID, sequence.Slug)
+		return nil
+	}
+	// A contact with one of its exit tags is done with it before it starts.
+	if tag := HeldExitTag(ctx, s.db, contactID, sequence.ExitTags); tag != "" {
+		logx.Infof("Contact %s not started on sequence %s: they have its exit tag %q", contactID, sequence.Slug, tag)
 		return nil
 	}
 
@@ -452,6 +459,17 @@ func (s *SequenceService) ProcessPendingEmails(ctx context.Context, batchSize in
 				ID:           email.ID,
 				ErrorMessage: sql.NullString{String: NoMailingAddress, Valid: true},
 			})
+			continue
+		}
+		// A step whose tag condition fails now is skipped, and the next one
+		// queued from now.
+		if reason := StepSkipReason(ctx, s.db, email.ContactID.String, email.SendIfTag, email.SendUnlessTag); reason != "" {
+			if err := s.db.SkipQueuedEmail(ctx, db.SkipQueuedEmailParams{Reason: sql.NullString{String: reason, Valid: true}, ID: email.ID}); err != nil {
+				logx.Errorf("Failed to skip email %s: %v", email.ID, err)
+				continue
+			}
+			logx.Infof("Email %s to %s %s", email.ID, email.Email, reason)
+			s.advanceSequence(ctx, email)
 			continue
 		}
 		subject, htmlBody := s.renderQueued(ctx, email)

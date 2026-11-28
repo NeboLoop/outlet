@@ -3,9 +3,12 @@ package sequences
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -69,6 +72,26 @@ func (l *UpdateTemplateLogic) UpdateTemplate(req *types.UpdateTemplateRequest) (
 		isActive = sql.NullInt64{Int64: 0, Valid: true}
 	}
 
+	if req.SendIfTag != nil || req.SendUnlessTag != nil {
+		ifTag, unlessTag := existing.SendIfTag, existing.SendUnlessTag
+		if req.SendIfTag != nil {
+			ifTag = *req.SendIfTag
+		}
+		if req.SendUnlessTag != nil {
+			unlessTag = *req.SendUnlessTag
+		}
+		seq, err := l.svcCtx.DB.GetSequenceByID(l.ctx, existing.SequenceID.String)
+		if err != nil {
+			return nil, err
+		}
+		// Saved first: a condition refused leaves the step as it was.
+		if _, _, err := email.SetStepTagCondition(l.ctx, l.svcCtx.DB, req.Id, seq.SequenceType.String, ifTag, unlessTag); errors.Is(err, email.ErrOutreachCondition) {
+			return nil, errorx.NewBadRequestError(err.Error())
+		} else if err != nil {
+			return nil, err
+		}
+	}
+
 	err = l.svcCtx.DB.UpdateTemplate(l.ctx, db.UpdateTemplateParams{
 		ID:           req.Id,
 		Position:     position,
@@ -88,14 +111,16 @@ func (l *UpdateTemplateLogic) UpdateTemplate(req *types.UpdateTemplateRequest) (
 	}
 
 	return &types.TemplateInfo{
-		Id:           template.ID,
-		SequenceId:   template.SequenceID.String,
-		Position:     int(template.Position),
-		DelayHours:   int(template.DelayHours),
-		Subject:      template.Subject,
-		HtmlBody:     template.HtmlBody,
-		TemplateType: template.TemplateType.String,
-		IsActive:     template.IsActive.Int64 == 1,
-		CreatedAt:    utils.FormatNullString(template.CreatedAt),
+		Id:            template.ID,
+		SequenceId:    template.SequenceID.String,
+		Position:      int(template.Position),
+		DelayHours:    int(template.DelayHours),
+		Subject:       template.Subject,
+		HtmlBody:      template.HtmlBody,
+		TemplateType:  template.TemplateType.String,
+		IsActive:      template.IsActive.Int64 == 1,
+		SendIfTag:     template.SendIfTag,
+		SendUnlessTag: template.SendUnlessTag,
+		CreatedAt:     utils.FormatNullString(template.CreatedAt),
 	}, nil
 }

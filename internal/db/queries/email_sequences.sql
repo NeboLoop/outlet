@@ -1,5 +1,5 @@
 -- name: GetSequenceByID :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
 FROM email_sequences
 WHERE id = sqlc.arg(id);
 
@@ -28,7 +28,7 @@ ORDER BY created_at;
 
 -- name: ListSequencesByOrg :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
-       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at,
+       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -39,7 +39,7 @@ ORDER BY es.created_at;
 
 -- name: ListAllSequences :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
-       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at,
+       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -59,16 +59,29 @@ UPDATE email_sequences
 SET name = sqlc.arg(name), trigger_event = sqlc.arg(trigger_event), is_active = sqlc.arg(is_active), send_hour = sqlc.arg(send_hour), send_timezone = sqlc.arg(send_timezone), sequence_type = COALESCE(sqlc.arg(sequence_type), sequence_type), on_completion_sequence_id = sqlc.arg(on_completion_sequence_id), list_id = COALESCE(sqlc.arg(list_id), list_id)
 WHERE id = sqlc.arg(id);
 
+-- name: SetSequenceExitTags :exec
+-- exit_tags is a JSON array of the tags that end a contact's run of it.
+UPDATE email_sequences SET exit_tags = sqlc.arg(exit_tags) WHERE id = sqlc.arg(id);
+
+-- name: ListOpenSequenceStatesForContact :many
+-- A contact's runs of sequences that haven't finished or stopped, paused ones
+-- included, with each sequence's exit tags.
+SELECT css.id, css.sequence_id, es.slug, es.exit_tags
+FROM contact_sequence_state css
+JOIN email_sequences es ON es.id = css.sequence_id
+WHERE css.contact_id = sqlc.arg(contact_id)
+  AND css.completed_at IS NULL AND css.unsubscribed_at IS NULL AND css.stopped_reason = '';
+
 -- name: DeleteSequence :exec
 DELETE FROM email_sequences WHERE id = sqlc.arg(id);
 
 -- name: GetTemplateByID :one
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE id = sqlc.arg(id);
 
 -- name: ListTemplatesBySequence :many
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE sequence_id = sqlc.arg(sequence_id)
 ORDER BY position;
@@ -84,13 +97,26 @@ FROM email_templates
 WHERE sequence_id = sqlc.arg(sequence_id) AND template_type = 'confirmation' AND is_active = 1;
 
 -- name: CreateTemplate :one
-INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(sequence_id), sqlc.arg(position), sqlc.arg(delay_hours), sqlc.arg(subject), sqlc.arg(html_body), sqlc.arg(plain_text), sqlc.arg(template_type), sqlc.arg(is_active), sqlc.arg(design_id), datetime('now'))
+-- send_if_tag and send_unless_tag are the step's tag condition ('' none),
+-- checked by email.StepTagCondition.
+INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, send_if_tag, send_unless_tag, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(sequence_id), sqlc.arg(position), sqlc.arg(delay_hours), sqlc.arg(subject), sqlc.arg(html_body), sqlc.arg(plain_text), sqlc.arg(template_type), sqlc.arg(is_active), sqlc.arg(design_id), sqlc.arg(send_if_tag), sqlc.arg(send_unless_tag), datetime('now'))
 RETURNING *;
 
 -- name: UpdateTemplate :exec
 UPDATE email_templates
 SET position = sqlc.arg(position), delay_hours = sqlc.arg(delay_hours), subject = sqlc.arg(subject), html_body = sqlc.arg(html_body), plain_text = sqlc.arg(plain_text), template_type = sqlc.arg(template_type), is_active = sqlc.arg(is_active), design_id = sqlc.arg(design_id)
+WHERE id = sqlc.arg(id);
+
+-- name: SetStepTagCondition :exec
+-- The step is sent only to a contact who has send_if_tag and not to one who
+-- has send_unless_tag; '' is no condition.
+UPDATE email_templates SET send_if_tag = sqlc.arg(send_if_tag), send_unless_tag = sqlc.arg(send_unless_tag)
+WHERE id = sqlc.arg(id);
+
+-- name: SkipQueuedEmail :exec
+-- A step whose tag condition failed when its time came: recorded, not sent.
+UPDATE email_queue SET status = 'skipped', error_message = sqlc.arg(reason)
 WHERE id = sqlc.arg(id);
 
 -- name: DeleteTemplate :exec
@@ -129,7 +155,7 @@ WHERE id IN (
 -- Returns the sequence emails claimed with claim_token, with the brand's
 -- mailing address.
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
-       et.subject, et.html_body, et.template_type, et.is_transactional,
+       et.subject, et.html_body, et.template_type, et.is_transactional, et.send_if_tag, et.send_unless_tag,
        c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html,
@@ -285,14 +311,14 @@ ORDER BY eq.scheduled_for DESC;
 -- SDK Sequence queries
 
 -- name: GetSequenceByOrgAndSlug :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
 FROM email_sequences
 WHERE org_id = sqlc.arg(org_id) AND slug = sqlc.arg(slug);
 
 -- name: ListContactSequenceStatesWithDetails :many
 SELECT
     css.id, css.contact_id, css.sequence_id, css.current_position,
-    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at,
+    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at, css.stopped_reason,
     es.slug as sequence_slug, es.name as sequence_name,
     (SELECT COUNT(*) FROM email_templates et WHERE et.sequence_id = css.sequence_id AND et.is_active = 1) as total_steps,
     (SELECT COUNT(*) FROM email_queue eq
@@ -304,10 +330,11 @@ SELECT
     (SELECT COUNT(*) FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.clicked_at IS NOT NULL) as emails_clicked,
-    (SELECT eq.scheduled_for FROM email_queue eq
+    -- '' when nothing is waiting (a finished or stopped run)
+    CAST(COALESCE((SELECT eq.scheduled_for FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.status = 'pending'
-     ORDER BY eq.scheduled_for LIMIT 1) as next_email_at
+     ORDER BY eq.scheduled_for LIMIT 1), '') AS TEXT) as next_email_at
 FROM contact_sequence_state css
 JOIN email_sequences es ON es.id = css.sequence_id
 WHERE css.contact_id = sqlc.arg(contact_id) AND es.org_id = sqlc.arg(org_id);
@@ -315,7 +342,7 @@ WHERE css.contact_id = sqlc.arg(contact_id) AND es.org_id = sqlc.arg(org_id);
 -- name: GetContactSequenceStateWithDetails :one
 SELECT
     css.id, css.contact_id, css.sequence_id, css.current_position,
-    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at,
+    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at, css.stopped_reason,
     es.slug as sequence_slug, es.name as sequence_name,
     (SELECT COUNT(*) FROM email_templates et WHERE et.sequence_id = css.sequence_id AND et.is_active = 1) as total_steps,
     (SELECT COUNT(*) FROM email_queue eq
@@ -327,10 +354,11 @@ SELECT
     (SELECT COUNT(*) FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.clicked_at IS NOT NULL) as emails_clicked,
-    (SELECT eq.scheduled_for FROM email_queue eq
+    -- '' when nothing is waiting (a finished or stopped run)
+    CAST(COALESCE((SELECT eq.scheduled_for FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.status = 'pending'
-     ORDER BY eq.scheduled_for LIMIT 1) as next_email_at
+     ORDER BY eq.scheduled_for LIMIT 1), '') AS TEXT) as next_email_at
 FROM contact_sequence_state css
 JOIN email_sequences es ON es.id = css.sequence_id
 WHERE css.contact_id = sqlc.arg(contact_id) AND es.org_id = sqlc.arg(org_id) AND es.slug = sqlc.arg(slug);
@@ -357,11 +385,13 @@ WHERE contact_id = sqlc.arg(contact_id)
   AND sequence_id IN (SELECT id FROM email_sequences WHERE org_id = sqlc.arg(org_id));
 
 -- name: CancelPendingEmailsForContactSequence :exec
+-- Cancels what a contact's run of a sequence still has waiting: queued
+-- emails, and outreach drafts not yet approved.
 UPDATE email_queue
 SET status = 'cancelled'
 WHERE contact_id = sqlc.arg(contact_id)
   AND template_id IN (SELECT id FROM email_templates WHERE sequence_id = sqlc.arg(sequence_id))
-  AND status = 'pending';
+  AND status IN ('pending', 'draft');
 
 -- name: CountTemplatesBySequence :one
 SELECT COUNT(*) as count

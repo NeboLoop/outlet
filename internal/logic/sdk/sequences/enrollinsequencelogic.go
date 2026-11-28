@@ -105,6 +105,15 @@ func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *
 		}, nil
 	}
 
+	// A contact with one of the sequence's exit tags is done with it.
+	if tag := email.HeldExitTag(ctx, svcCtx.DB, contact.ID, sequence.ExitTags); tag != "" {
+		return &types.EnrollSequenceResponse{
+			Success: false,
+			Status:  "not_started",
+			Message: fmt.Sprintf("Not enrolled: the contact has the tag %q, which ends this sequence", tag),
+		}, nil
+	}
+
 	startPosition := int64(1)
 	if req.StartAtStep > 0 {
 		startPosition = int64(req.StartAtStep)

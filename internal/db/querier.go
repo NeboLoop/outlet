@@ -35,6 +35,8 @@ type Querier interface {
 	CancelImportJob(ctx context.Context, arg CancelImportJobParams) error
 	// A reply, bounce or opt-out cancels everything still waiting for the person.
 	CancelOpenOutreachForContact(ctx context.Context, contactID sql.NullString) error
+	// Cancels what a contact's run of a sequence still has waiting: queued
+	// emails, and outreach drafts not yet approved.
 	CancelPendingEmailsForContactSequence(ctx context.Context, arg CancelPendingEmailsForContactSequenceParams) error
 	CancelValidationJob(ctx context.Context, arg CancelValidationJobParams) (int64, error)
 	// The send counts of a moved domain's mailboxes go to their new pool, so a
@@ -223,6 +225,8 @@ type Querier interface {
 	// A new sequence sends each email its delay after the contact joins (no
 	// fixed send hour), as the app shows; a send hour is set with UpdateSequence.
 	CreateSequence(ctx context.Context, arg CreateSequenceParams) (EmailSequence, error)
+	// send_if_tag and send_unless_tag are the step's tag condition ('' none),
+	// checked by email.StepTagCondition.
 	CreateTemplate(ctx context.Context, arg CreateTemplateParams) (EmailTemplate, error)
 	// Transactional Emails
 	// API-triggered transactional email templates and sends
@@ -650,6 +654,9 @@ type Querier interface {
 	ListMailboxConnections(ctx context.Context, orgID string) ([]MailboxConnection, error)
 	ListMailboxes(ctx context.Context, orgID string) ([]Mailbox, error)
 	ListNetworkInstances(ctx context.Context) ([]NetworkInstance, error)
+	// A contact's runs of sequences that haven't finished or stopped, paused ones
+	// included, with each sequence's exit tags.
+	ListOpenSequenceStatesForContact(ctx context.Context, contactID sql.NullString) ([]ListOpenSequenceStatesForContactRow, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
 	ListOutreachDomains(ctx context.Context, orgID string) ([]DomainIdentity, error)
 	// A brand's outreach emails with one status, oldest first, with the
@@ -846,11 +853,18 @@ type Querier interface {
 	SetSendingPathwayAWSKeys(ctx context.Context, arg SetSendingPathwayAWSKeysParams) error
 	SetSendingPathwaySMTPPassword(ctx context.Context, arg SetSendingPathwaySMTPPasswordParams) error
 	SetSequenceActive(ctx context.Context, arg SetSequenceActiveParams) error
+	// exit_tags is a JSON array of the tags that end a contact's run of it.
+	SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error
 	SetSequenceStateMailbox(ctx context.Context, arg SetSequenceStateMailboxParams) error
+	// The step is sent only to a contact who has send_if_tag and not to one who
+	// has send_unless_tag; '' is no condition.
+	SetStepTagCondition(ctx context.Context, arg SetStepTagConditionParams) error
 	SetUserEmailVerified(ctx context.Context, id string) error
 	// A verified prospect becomes 'prospect' (passed) or 'held' (failed).
 	SetVerifiedProspectStatus(ctx context.Context, arg SetVerifiedProspectStatusParams) error
 	SkipOutreachEmail(ctx context.Context, arg SkipOutreachEmailParams) (int64, error)
+	// A step whose tag condition failed when its time came: recorded, not sent.
+	SkipQueuedEmail(ctx context.Context, arg SkipQueuedEmailParams) error
 	StartValidationJob(ctx context.Context, arg StartValidationJobParams) (int64, error)
 	// Ends a person's sequence: a reply, bounce, opt-out or complaint.
 	StopSequenceState(ctx context.Context, arg StopSequenceStateParams) error

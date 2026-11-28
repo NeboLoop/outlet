@@ -410,6 +410,7 @@ export interface CreateSequenceRequest {
 	trigger_event?: string
 	sequence_type?: string // lifecycle or transactional
 	is_active?: boolean // Omitted starts it active
+	exit_tags?: Array<string> // Tags that end a contact's run of it when added to them, e.g. ["customer"]
 }
 
 export interface CreateTemplateRequest {
@@ -422,6 +423,8 @@ export interface CreateTemplateRequest {
 	template_type?: string // none, simple, branded
 	is_active?: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag?: string // Sent only to a contact who has this tag when its time comes, else skipped
+	send_unless_tag?: string // Skipped for a contact who has this tag when its time comes
 }
 
 export interface CreateTransactionalEmailRequest {
@@ -2526,6 +2529,7 @@ export interface SequenceInfo {
 	on_completion_sequence_id?: string // Chain to another sequence on completion
 	on_completion_sequence_name?: string // Name of the chained sequence
 	entry_rules?: Array<EntryRuleInfo>
+	exit_tags: Array<string> // Tags that end a contact's run of it when added to them
 	created_at: string
 }
 
@@ -2668,6 +2672,8 @@ export interface TemplateInfo {
 	template_type: string // none, simple, branded
 	is_active: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag: string // Sent only to a contact who has this tag; '' none
+	send_unless_tag: string // Skipped for a contact who has this tag; '' none
 	created_at: string
 }
 
@@ -2956,6 +2962,7 @@ export interface UpdateSequenceRequest {
 	send_hour?: number // Hour of day (0-23) to send emails
 	send_timezone?: string // Timezone for send_hour
 	on_completion_sequence_id?: string // Chain to another sequence (null to clear)
+	exit_tags?: Array<string> // Tags that end a contact's run of it when added to them, e.g. ["customer"]; [] clears, omitted keeps
 }
 export interface UpdateSequenceRequestParams {
 }
@@ -2974,6 +2981,8 @@ export interface UpdateTemplateRequest {
 	template_type?: string // none, simple, branded
 	is_active?: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag?: string // Sent only to a contact who has this tag when its time comes, else skipped; "" clears, omitted keeps
+	send_unless_tag?: string // Skipped for a contact who has this tag when its time comes; "" clears, omitted keeps
 }
 export interface UpdateTemplateRequestParams {
 }

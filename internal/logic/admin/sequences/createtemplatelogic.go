@@ -6,6 +6,8 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -45,29 +47,42 @@ func (l *CreateTemplateLogic) CreateTemplate(req *types.CreateTemplateRequest) (
 		isActive = sql.NullInt64{Int64: 0, Valid: true}
 	}
 
+	seq, err := l.svcCtx.DB.GetSequenceByID(l.ctx, req.SequenceId)
+	if err != nil {
+		return nil, err
+	}
+	ifTag, unlessTag, err := email.StepTagCondition(seq.SequenceType.String, req.SendIfTag, req.SendUnlessTag)
+	if err != nil {
+		return nil, errorx.NewBadRequestError(err.Error())
+	}
+
 	template, err := l.svcCtx.DB.CreateTemplate(l.ctx, db.CreateTemplateParams{
-		ID:           uuid.New().String(),
-		SequenceID:   sql.NullString{String: req.SequenceId, Valid: true},
-		Position:     int64(req.Position),
-		DelayHours:   int64(req.DelayHours),
-		Subject:      req.Subject,
-		HtmlBody:     req.HtmlBody,
-		TemplateType: templateType,
-		IsActive:     isActive,
+		ID:            uuid.New().String(),
+		SequenceID:    sql.NullString{String: req.SequenceId, Valid: true},
+		Position:      int64(req.Position),
+		DelayHours:    int64(req.DelayHours),
+		Subject:       req.Subject,
+		HtmlBody:      req.HtmlBody,
+		TemplateType:  templateType,
+		IsActive:      isActive,
+		SendIfTag:     ifTag,
+		SendUnlessTag: unlessTag,
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return &types.TemplateInfo{
-		Id:           template.ID,
-		SequenceId:   template.SequenceID.String,
-		Position:     int(template.Position),
-		DelayHours:   int(template.DelayHours),
-		Subject:      template.Subject,
-		HtmlBody:     template.HtmlBody,
-		TemplateType: template.TemplateType.String,
-		IsActive:     template.IsActive.Int64 == 1,
-		CreatedAt:    utils.FormatNullString(template.CreatedAt),
+		Id:            template.ID,
+		SequenceId:    template.SequenceID.String,
+		Position:      int(template.Position),
+		DelayHours:    int(template.DelayHours),
+		Subject:       template.Subject,
+		HtmlBody:      template.HtmlBody,
+		TemplateType:  template.TemplateType.String,
+		IsActive:      template.IsActive.Int64 == 1,
+		SendIfTag:     ifTag,
+		SendUnlessTag: unlessTag,
+		CreatedAt:     utils.FormatNullString(template.CreatedAt),
 	}, nil
 }

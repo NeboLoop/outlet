@@ -91,10 +91,11 @@ type EmailInput struct {
 	ConfirmationBody    string `json:"confirmation_body,omitempty" jsonschema:"Custom HTML body for double opt-in confirmation email. Use {{confirm_url}} for the confirmation link (list.update)"`
 
 	// Sequence fields
-	ListID       string `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
-	TriggerEvent string `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
-	SequenceType string `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
-	Active       *bool  `json:"active,omitempty" jsonschema:"Whether resource is active"`
+	ListID       string   `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
+	TriggerEvent string   `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
+	SequenceType string   `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
+	Active       *bool    `json:"active,omitempty" jsonschema:"Whether resource is active"`
+	ExitTags     []string `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"]: when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
 
 	// Template fields
 	SequenceID string `json:"sequence_id,omitempty" jsonschema:"Sequence ID (template.create, template.list, enrollment, entry_rule)"`
@@ -103,6 +104,10 @@ type EmailInput struct {
 	PlainText  string `json:"plain_text,omitempty" jsonschema:"Plain text version (template)"`
 	Position   int    `json:"position,omitempty" jsonschema:"Position in sequence (1-based)"`
 	DelayHours int    `json:"delay_hours,omitempty" jsonschema:"Hours after previous email (or trigger for position 1)"`
+
+	// Step tag condition, checked when the step's time comes
+	SendIfTag     *string `json:"send_if_tag,omitempty" jsonschema:"Send this step only to a contact who has this tag when its time comes; anyone else skips it and the next step's delay counts from the skip (template.create, template.update; empty string clears). Not for outreach steps"`
+	SendUnlessTag *string `json:"send_unless_tag,omitempty" jsonschema:"Skip this step for a contact who has this tag when its time comes; the next step's delay counts from the skip (template.create, template.update; empty string clears). Not for outreach steps"`
 
 	// Translation fields (with subject, html_body, plain_text and language)
 	TemplateID string `json:"template_id,omitempty" jsonschema:"The template (sequence step) whose translations to set, list, get or delete (translation)"`
@@ -158,18 +163,19 @@ LIST RESOURCE:
 - list.export: Export subscribers as CSV: email, name, status, dates and custom fields (requires: id, optional: status, page_size up to 5000 rows (default 1000), cursor from the previous call's next_cursor)
 
 SEQUENCE RESOURCE:
-- sequence.create: Create a sequence (requires: name, list_id)
+- sequence.create: Create a sequence (requires: name, list_id; optional: exit_tags)
 - sequence.list: List sequences (optional: list_id filter)
 - sequence.get: Get a sequence with its emails (requires: id)
-- sequence.update: Update a sequence (requires: id)
+- sequence.update: Update a sequence (requires: id; optional: name, trigger_event, sequence_type, active, exit_tags)
 - sequence.delete: Delete a sequence (requires: id)
 - sequence.stats: Get sequence statistics (requires: id)
 
 TEMPLATE RESOURCE:
-- template.create: Add email to sequence (requires: sequence_id, subject, html_body)
+- template.create: Add email to sequence (requires: sequence_id, subject, html_body; optional: send_if_tag, send_unless_tag)
 - template.list: List emails in a sequence (requires: sequence_id)
 - template.get: Get an email with full html_body (requires: id)
-- template.update: Update an email (requires: id)
+- template.update: Update an email (requires: id; optional: subject, html_body, plain_text, position, delay_hours, active, send_if_tag, send_unless_tag)
+A step's tag condition is checked when its time comes: with send_if_tag it goes only to contacts who have that tag, with send_unless_tag it skips contacts who have that tag. A skipped step is recorded (queue status skipped) and the sequence moves on, the next step's delay counted from the skip.
 - template.delete: Delete an email (requires: id)
 
 TRANSLATION RESOURCE:
@@ -202,7 +208,9 @@ Examples:
   email(resource: list, action: subscribe, id: "1", email: "user@example.com")
   email(resource: list, action: export, id: "1", status: "active")
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
+  email(resource: sequence, action: update, id: "uuid", exit_tags: ["customer"])
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid", variables: {"plan": "pro"}, language: "es")
+  email(resource: template, action: update, id: "uuid", send_unless_tag: "customer")
   email(resource: translation, action: set, template_id: "uuid", language: "es", subject: "Bienvenido", html_body: "<p>Hola {{first_name}}</p>")
   email(resource: translation, action: list, template_id: "uuid")
   email(resource: enrollment, action: list, contact_id: "uuid")
@@ -787,14 +795,15 @@ type SequenceListOutput struct {
 
 // SequenceCreateOutput defines output for sequence.create.
 type SequenceCreateOutput struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Slug         string `json:"slug"`
-	ListID       string `json:"list_id"`
-	TriggerEvent string `json:"trigger_event"`
-	SequenceType string `json:"sequence_type"`
-	Active       bool   `json:"active"`
-	Created      bool   `json:"created"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Slug         string   `json:"slug"`
+	ListID       string   `json:"list_id"`
+	TriggerEvent string   `json:"trigger_event"`
+	SequenceType string   `json:"sequence_type"`
+	Active       bool     `json:"active"`
+	ExitTags     []string `json:"exit_tags"`
+	Created      bool     `json:"created"`
 }
 
 // SequenceEmail represents an email in a sequence.
@@ -815,18 +824,20 @@ type SequenceGetOutput struct {
 	TriggerEvent string          `json:"trigger_event"`
 	SequenceType string          `json:"sequence_type"`
 	Active       bool            `json:"active"`
+	ExitTags     []string        `json:"exit_tags"`
 	Emails       []SequenceEmail `json:"emails"`
 }
 
 // SequenceUpdateOutput defines output for sequence.update.
 type SequenceUpdateOutput struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Slug         string `json:"slug"`
-	TriggerEvent string `json:"trigger_event"`
-	SequenceType string `json:"sequence_type"`
-	Active       bool   `json:"active"`
-	Updated      bool   `json:"updated"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Slug         string   `json:"slug"`
+	TriggerEvent string   `json:"trigger_event"`
+	SequenceType string   `json:"sequence_type"`
+	Active       bool     `json:"active"`
+	ExitTags     []string `json:"exit_tags"`
+	Updated      bool     `json:"updated"`
 }
 
 // SequenceStatsOutput defines output for sequence.stats.
@@ -923,6 +934,10 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create sequence: %w", err)
 	}
+	exitTags, err := email.SetExitTags(ctx, toolCtx.DB(), sequence.ID, input.ExitTags)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return nil, SequenceCreateOutput{
 		ID:           sequence.ID,
@@ -932,6 +947,7 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		TriggerEvent: sequence.TriggerEvent,
 		SequenceType: sequence.SequenceType.String,
 		Active:       int64ToBool(sequence.IsActive),
+		ExitTags:     exitTags,
 		Created:      true,
 	}, nil
 }
@@ -1030,6 +1046,7 @@ func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		TriggerEvent: seq.TriggerEvent,
 		SequenceType: seq.SequenceType.String,
 		Active:       int64ToBool(seq.IsActive),
+		ExitTags:     email.ExitTags(seq.ExitTags),
 		Emails:       emails,
 	}, nil
 }
@@ -1094,6 +1111,12 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to update sequence: %w", err)
 	}
+	exitTags := email.ExitTags(seq.ExitTags)
+	if input.ExitTags != nil {
+		if exitTags, err = email.SetExitTags(ctx, toolCtx.DB(), seq.ID, input.ExitTags); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	return nil, SequenceUpdateOutput{
 		ID:           input.ID,
@@ -1102,6 +1125,7 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		TriggerEvent: triggerEvent,
 		SequenceType: sequenceType,
 		Active:       active,
+		ExitTags:     exitTags,
 		Updated:      true,
 	}, nil
 }
@@ -1219,11 +1243,13 @@ func handleSequenceStats(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 
 // TemplateItem represents a template/email in the list.
 type TemplateItem struct {
-	ID         string `json:"id"`
-	Position   int    `json:"position"`
-	Subject    string `json:"subject"`
-	DelayHours int    `json:"delay_hours"`
-	Active     bool   `json:"active"`
+	ID            string `json:"id"`
+	Position      int    `json:"position"`
+	Subject       string `json:"subject"`
+	DelayHours    int    `json:"delay_hours"`
+	Active        bool   `json:"active"`
+	SendIfTag     string `json:"send_if_tag,omitempty"`
+	SendUnlessTag string `json:"send_unless_tag,omitempty"`
 }
 
 // TemplateListOutput defines output for template.list.
@@ -1235,13 +1261,15 @@ type TemplateListOutput struct {
 
 // TemplateCreateOutput defines output for template.create.
 type TemplateCreateOutput struct {
-	ID         string `json:"id"`
-	SequenceID string `json:"sequence_id"`
-	Subject    string `json:"subject"`
-	Position   int    `json:"position"`
-	DelayHours int    `json:"delay_hours"`
-	Active     bool   `json:"active"`
-	Created    bool   `json:"created"`
+	ID            string `json:"id"`
+	SequenceID    string `json:"sequence_id"`
+	Subject       string `json:"subject"`
+	Position      int    `json:"position"`
+	DelayHours    int    `json:"delay_hours"`
+	Active        bool   `json:"active"`
+	SendIfTag     string `json:"send_if_tag"`
+	SendUnlessTag string `json:"send_unless_tag"`
+	Created       bool   `json:"created"`
 }
 
 // TemplateGetOutput defines output for template.get.
@@ -1254,19 +1282,23 @@ type TemplateGetOutput struct {
 	PlainText     string               `json:"plain_text,omitempty"`
 	DelayHours    int                  `json:"delay_hours"`
 	Active        bool                 `json:"active"`
+	SendIfTag     string               `json:"send_if_tag"`
+	SendUnlessTag string               `json:"send_unless_tag"`
 	MasterVersion string               `json:"master_version"`
 	Translations  []TranslationSummary `json:"translations"`
 }
 
 // TemplateUpdateOutput defines output for template.update.
 type TemplateUpdateOutput struct {
-	ID         string `json:"id"`
-	SequenceID string `json:"sequence_id"`
-	Subject    string `json:"subject"`
-	Position   int    `json:"position"`
-	DelayHours int    `json:"delay_hours"`
-	Active     bool   `json:"active"`
-	Updated    bool   `json:"updated"`
+	ID            string `json:"id"`
+	SequenceID    string `json:"sequence_id"`
+	Subject       string `json:"subject"`
+	Position      int    `json:"position"`
+	DelayHours    int    `json:"delay_hours"`
+	Active        bool   `json:"active"`
+	SendIfTag     string `json:"send_if_tag"`
+	SendUnlessTag string `json:"send_unless_tag"`
+	Updated       bool   `json:"updated"`
 }
 
 func handleTemplate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
@@ -1320,31 +1352,75 @@ func handleTemplateCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		active = *input.Active
 	}
 
+	seq, err := toolCtx.DB().GetSequenceByID(ctx, input.SequenceID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read the sequence: %w", err)
+	}
+	ifTag, unlessTag, err := email.StepTagCondition(seq.SequenceType.String, deref(input.SendIfTag), deref(input.SendUnlessTag))
+	if err != nil {
+		return nil, nil, mcpctx.NewValidationError(err.Error(), "send_if_tag")
+	}
+
 	templateID := uuid.New().String()
 	template, err := toolCtx.DB().CreateTemplate(ctx, db.CreateTemplateParams{
-		ID:           templateID,
-		SequenceID:   sql.NullString{String: input.SequenceID, Valid: true},
-		Position:     int64(position),
-		DelayHours:   int64(input.DelayHours),
-		Subject:      input.Subject,
-		HtmlBody:     input.HTMLBody,
-		PlainText:    sql.NullString{String: input.PlainText, Valid: input.PlainText != ""},
-		TemplateType: sql.NullString{String: "sequence", Valid: true},
-		IsActive:     sql.NullInt64{Int64: boolToInt64(active), Valid: true},
+		ID:            templateID,
+		SequenceID:    sql.NullString{String: input.SequenceID, Valid: true},
+		Position:      int64(position),
+		DelayHours:    int64(input.DelayHours),
+		Subject:       input.Subject,
+		HtmlBody:      input.HTMLBody,
+		PlainText:     sql.NullString{String: input.PlainText, Valid: input.PlainText != ""},
+		TemplateType:  sql.NullString{String: "sequence", Valid: true},
+		IsActive:      sql.NullInt64{Int64: boolToInt64(active), Valid: true},
+		SendIfTag:     ifTag,
+		SendUnlessTag: unlessTag,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to add email to sequence: %w", err)
 	}
 
 	return nil, TemplateCreateOutput{
-		ID:         template.ID,
-		SequenceID: template.SequenceID.String,
-		Subject:    template.Subject,
-		Position:   int(template.Position),
-		DelayHours: int(template.DelayHours),
-		Active:     int64ToBool(template.IsActive),
-		Created:    true,
+		ID:            template.ID,
+		SequenceID:    template.SequenceID.String,
+		Subject:       template.Subject,
+		Position:      int(template.Position),
+		DelayHours:    int(template.DelayHours),
+		Active:        int64ToBool(template.IsActive),
+		SendIfTag:     template.SendIfTag,
+		SendUnlessTag: template.SendUnlessTag,
+		Created:       true,
 	}, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// setStepCondition saves the tag condition the call gives a step (send_if_tag,
+// send_unless_tag; one it leaves out keeps ifTag or unlessTag), and returns
+// the step's condition.
+func setStepCondition(ctx context.Context, toolCtx *mcpctx.ToolContext, stepID, sequenceID, ifTag, unlessTag string, input EmailInput) (string, string, error) {
+	if input.SendIfTag == nil && input.SendUnlessTag == nil {
+		return ifTag, unlessTag, nil
+	}
+	if input.SendIfTag != nil {
+		ifTag = *input.SendIfTag
+	}
+	if input.SendUnlessTag != nil {
+		unlessTag = *input.SendUnlessTag
+	}
+	seq, err := toolCtx.DB().GetSequenceByID(ctx, sequenceID)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to read the sequence: %w", err)
+	}
+	ifTag, unlessTag, err = email.SetStepTagCondition(ctx, toolCtx.DB(), stepID, seq.SequenceType.String, ifTag, unlessTag)
+	if errors.Is(err, email.ErrOutreachCondition) {
+		return "", "", mcpctx.NewValidationError(err.Error(), "send_if_tag")
+	}
+	return ifTag, unlessTag, err
 }
 
 func handleTemplateList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
@@ -1373,11 +1449,13 @@ func handleTemplateList(ctx context.Context, toolCtx *mcpctx.ToolContext, input 
 	emails := make([]TemplateItem, 0, len(templates))
 	for _, t := range templates {
 		emails = append(emails, TemplateItem{
-			ID:         t.ID,
-			Position:   int(t.Position),
-			Subject:    t.Subject,
-			DelayHours: int(t.DelayHours),
-			Active:     int64ToBool(t.IsActive),
+			ID:            t.ID,
+			Position:      int(t.Position),
+			Subject:       t.Subject,
+			DelayHours:    int(t.DelayHours),
+			Active:        int64ToBool(t.IsActive),
+			SendIfTag:     t.SendIfTag,
+			SendUnlessTag: t.SendUnlessTag,
 		})
 	}
 
@@ -1421,6 +1499,8 @@ func handleTemplateGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		PlainText:     template.PlainText.String,
 		DelayHours:    int(template.DelayHours),
 		Active:        int64ToBool(template.IsActive),
+		SendIfTag:     template.SendIfTag,
+		SendUnlessTag: template.SendUnlessTag,
 		MasterVersion: master.Version(),
 		Translations:  translationSummaries(ctx, toolCtx, email.StepTranslation, template.ID, master),
 	}, nil
@@ -1500,6 +1580,12 @@ func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		active = *input.Active
 	}
 
+	// Saved first: a condition refused leaves the step as it was.
+	ifTag, unlessTag, err := setStepCondition(ctx, toolCtx, input.ID, template.SequenceID.String, template.SendIfTag, template.SendUnlessTag, input)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	err = toolCtx.DB().UpdateTemplate(ctx, db.UpdateTemplateParams{
 		ID:           input.ID,
 		Position:     int64(position),
@@ -1516,13 +1602,15 @@ func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	}
 
 	return nil, TemplateUpdateOutput{
-		ID:         input.ID,
-		SequenceID: template.SequenceID.String,
-		Subject:    subject,
-		Position:   position,
-		DelayHours: delayHours,
-		Active:     active,
-		Updated:    true,
+		ID:            input.ID,
+		SequenceID:    template.SequenceID.String,
+		Subject:       subject,
+		Position:      position,
+		DelayHours:    delayHours,
+		Active:        active,
+		SendIfTag:     ifTag,
+		SendUnlessTag: unlessTag,
+		Updated:       true,
 	}, nil
 }
 
@@ -1750,6 +1838,7 @@ type EnrollmentItem struct {
 	CurrentPosition int    `json:"current_position"`
 	TotalSteps      int    `json:"total_steps"`
 	Status          string `json:"status"`
+	StoppedReason   string `json:"stopped_reason,omitempty"` // why a stopped run ended, such as "tag: customer"
 	StartedAt       string `json:"started_at,omitempty"`
 	CompletedAt     string `json:"completed_at,omitempty"`
 	PausedAt        string `json:"paused_at,omitempty"`
@@ -2009,7 +2098,9 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	items := make([]EnrollmentItem, 0, len(states))
 	for _, s := range states {
 		status := "active"
-		if s.CompletedAt.Valid && s.CompletedAt.String != "" {
+		if s.StoppedReason != "" {
+			status = "stopped"
+		} else if s.CompletedAt.Valid && s.CompletedAt.String != "" {
 			status = "completed"
 		} else if s.UnsubscribedAt.Valid && s.UnsubscribedAt.String != "" {
 			status = "unsubscribed"
@@ -2026,6 +2117,7 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 			CurrentPosition: int(s.CurrentPosition.Int64),
 			TotalSteps:      int(s.TotalSteps),
 			Status:          status,
+			StoppedReason:   s.StoppedReason,
 			StartedAt:       s.StartedAt.String,
 			CompletedAt:     s.CompletedAt.String,
 			PausedAt:        s.PausedAt.String,

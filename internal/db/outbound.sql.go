@@ -826,7 +826,7 @@ func (q *Queries) GetOutreachEmailByMessageID(ctx context.Context, messageID sql
 }
 
 const getOutreachSequence = `-- name: GetOutreachSequence :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, authored_by FROM email_sequences WHERE id = ? AND org_id = ? AND sequence_type = 'outreach'
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by FROM email_sequences WHERE id = ? AND org_id = ? AND sequence_type = 'outreach'
 `
 
 type GetOutreachSequenceParams struct {
@@ -855,13 +855,14 @@ func (q *Queries) GetOutreachSequence(ctx context.Context, arg GetOutreachSequen
 		&i.WindowEndHour,
 		&i.TrackOpens,
 		&i.TrackClicks,
+		&i.ExitTags,
 		&i.AuthoredBy,
 	)
 	return i, err
 }
 
 const getOutreachSequenceBySlug = `-- name: GetOutreachSequenceBySlug :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, authored_by FROM email_sequences WHERE org_id = ? AND slug = ? AND sequence_type = 'outreach'
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by FROM email_sequences WHERE org_id = ? AND slug = ? AND sequence_type = 'outreach'
 `
 
 type GetOutreachSequenceBySlugParams struct {
@@ -890,13 +891,14 @@ func (q *Queries) GetOutreachSequenceBySlug(ctx context.Context, arg GetOutreach
 		&i.WindowEndHour,
 		&i.TrackOpens,
 		&i.TrackClicks,
+		&i.ExitTags,
 		&i.AuthoredBy,
 	)
 	return i, err
 }
 
 const getSequenceOptions = `-- name: GetSequenceOptions :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, authored_by FROM email_sequences WHERE id = ?
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by FROM email_sequences WHERE id = ?
 `
 
 func (q *Queries) GetSequenceOptions(ctx context.Context, id string) (EmailSequence, error) {
@@ -920,6 +922,7 @@ func (q *Queries) GetSequenceOptions(ctx context.Context, id string) (EmailSeque
 		&i.WindowEndHour,
 		&i.TrackOpens,
 		&i.TrackClicks,
+		&i.ExitTags,
 		&i.AuthoredBy,
 	)
 	return i, err
@@ -1685,7 +1688,7 @@ func (q *Queries) ListOutreachLists(ctx context.Context, orgID string) ([]EmailL
 }
 
 const listOutreachSequences = `-- name: ListOutreachSequences :many
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, authored_by FROM email_sequences WHERE org_id = ? AND sequence_type = 'outreach' ORDER BY created_at DESC
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by FROM email_sequences WHERE org_id = ? AND sequence_type = 'outreach' ORDER BY created_at DESC
 `
 
 func (q *Queries) ListOutreachSequences(ctx context.Context, orgID sql.NullString) ([]EmailSequence, error) {
@@ -1715,6 +1718,7 @@ func (q *Queries) ListOutreachSequences(ctx context.Context, orgID sql.NullStrin
 			&i.WindowEndHour,
 			&i.TrackOpens,
 			&i.TrackClicks,
+			&i.ExitTags,
 			&i.AuthoredBy,
 		); err != nil {
 			return nil, err
@@ -1955,7 +1959,7 @@ func (q *Queries) ListProspects(ctx context.Context, arg ListProspectsParams) ([
 }
 
 const listSequenceSteps = `-- name: ListSequenceSteps :many
-SELECT id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at FROM email_templates WHERE sequence_id = ? ORDER BY position
+SELECT id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at, send_if_tag, send_unless_tag FROM email_templates WHERE sequence_id = ? ORDER BY position
 `
 
 func (q *Queries) ListSequenceSteps(ctx context.Context, sequenceID sql.NullString) ([]EmailTemplate, error) {
@@ -1981,6 +1985,8 @@ func (q *Queries) ListSequenceSteps(ctx context.Context, sequenceID sql.NullStri
 			&i.IsActive,
 			&i.IsTransactional,
 			&i.CreatedAt,
+			&i.SendIfTag,
+			&i.SendUnlessTag,
 		); err != nil {
 			return nil, err
 		}
