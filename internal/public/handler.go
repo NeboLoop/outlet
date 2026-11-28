@@ -403,17 +403,19 @@ func (h *Handler) HandleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 				}
 				emailAddr = contact.Email
 				contactID = contact.ID
-				listName = "all emails"
+				listName = "" // all emails, named in the page's language
 			}
 		}
 	}
 
-	data := map[string]interface{}{
-		"Email":    emailAddr,
-		"ListName": listName,
-		"OrgName":  orgName,
-		"Token":    token,
+	// The pages are in the contact's language, else English.
+	var lang string
+	if contactID != "" {
+		if c, err := h.svcCtx.DB.GetContactByID(r.Context(), contactID); err == nil {
+			lang = c.Language
+		}
 	}
+	data := unsubscribePage(lang, emailAddr, listName, orgName, token)
 
 	if r.Method == http.MethodGet {
 		h.renderTemplate(w, "unsubscribe.html", data)

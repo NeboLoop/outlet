@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.png">
-    <title>Unsubscribe | {{.OrgName}}</title>
+    <title>{{.T.Title}} | {{.OrgName}}</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         :root {
@@ -118,19 +118,16 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636l-12.728 12.728" />
                 </svg>
             </div>
-            <h1>Unsubscribe?</h1>
-            <p class="message">
-                Are you sure you want to unsubscribe <span class="email">{{.Email}}</span> from <strong>{{.ListName}}</strong>?
-                You will no longer receive emails from this list.
-            </p>
+            <h1>{{.T.Heading}}</h1>
+            <p class="message">{{.Confirm}}</p>
             <form method="POST">
                 <input type="hidden" name="confirm" value="yes">
-                <button type="submit">Unsubscribe</button>
+                <button type="submit">{{.T.Button}}</button>
             </form>
         </div>
 
         <div class="footer">
-            Powered by <a href="https://outlet.sh" target="_blank">Outlet.sh</a>
+            {{.T.Powered}} <a href="https://outlet.sh" target="_blank">Outlet.sh</a>
         </div>
     </div>
 </body>
