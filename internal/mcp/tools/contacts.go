@@ -10,6 +10,7 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/mcp/mcpctx"
+	"github.com/outlet-sh/outlet/internal/services/email"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -30,6 +31,10 @@ type ContactInput struct {
 	Name   string `json:"name,omitempty" jsonschema:"Contact name"`
 	Source string `json:"source,omitempty" jsonschema:"How the contact was acquired (e.g., 'website', 'import', 'api')"`
 
+	// Language and custom fields
+	Language     string            `json:"language,omitempty" jsonschema:"The contact's language as a BCP 47 tag such as es, fr or pt-BR (create, update). Each email goes out in its translation for this language (pt-BR, else pt), else in the original"`
+	CustomFields map[string]string `json:"custom_fields,omitempty" jsonschema:"Custom field values by field key, for merge tags such as {{plan}} (update). Saved on each list the contact is on that defines the field"`
+
 	// List filters
 	Tag string `json:"tag,omitempty" jsonschema:"Filter by tag (for list)"`
 
@@ -49,6 +54,7 @@ type ContactItem struct {
 	Source        string   `json:"source,omitempty"`
 	EmailVerified bool     `json:"email_verified"`
 	Status        string   `json:"status,omitempty"`
+	Language      string   `json:"language,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
 	CreatedAt     string   `json:"created_at"`
 }
@@ -63,35 +69,43 @@ type ContactListOutput struct {
 
 // ContactCreateOutput defines output for contact create.
 type ContactCreateOutput struct {
-	ID      string `json:"id"`
-	Email   string `json:"email"`
-	Name    string `json:"name,omitempty"`
-	Created bool   `json:"created"`
+	ID       string `json:"id"`
+	Email    string `json:"email"`
+	Name     string `json:"name,omitempty"`
+	Language string `json:"language,omitempty"`
+	Created  bool   `json:"created"`
 }
 
 // ContactGetOutput defines output for contact get.
 type ContactGetOutput struct {
-	ID             string   `json:"id"`
-	Email          string   `json:"email"`
-	Name           string   `json:"name,omitempty"`
-	Source         string   `json:"source,omitempty"`
-	EmailVerified  bool     `json:"email_verified"`
-	VerifiedAt     string   `json:"verified_at,omitempty"`
-	Status         string   `json:"status,omitempty"`
-	UnsubscribedAt string   `json:"unsubscribed_at,omitempty"`
-	BlockedAt      string   `json:"blocked_at,omitempty"`
-	GdprConsent    bool     `json:"gdpr_consent"`
-	GdprConsentAt  string   `json:"gdpr_consent_at,omitempty"`
-	Tags           []string `json:"tags"`
-	CreatedAt      string   `json:"created_at"`
-	UpdatedAt      string   `json:"updated_at"`
+	ID             string            `json:"id"`
+	Email          string            `json:"email"`
+	Name           string            `json:"name,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	EmailVerified  bool              `json:"email_verified"`
+	VerifiedAt     string            `json:"verified_at,omitempty"`
+	Status         string            `json:"status,omitempty"`
+	UnsubscribedAt string            `json:"unsubscribed_at,omitempty"`
+	BlockedAt      string            `json:"blocked_at,omitempty"`
+	GdprConsent    bool              `json:"gdpr_consent"`
+	GdprConsentAt  string            `json:"gdpr_consent_at,omitempty"`
+	Language       string            `json:"language"` // BCP 47 tag; empty when unknown
+	CustomFields   map[string]string `json:"custom_fields"`
+	Tags           []string          `json:"tags"`
+	CreatedAt      string            `json:"created_at"`
+	UpdatedAt      string            `json:"updated_at"`
 }
 
 // ContactUpdateOutput defines output for contact update.
 type ContactUpdateOutput struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Updated bool   `json:"updated"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Language string `json:"language"`
+	// Custom fields saved, and those no list of the contact's defines (not
+	// saved: add the field to the list first).
+	CustomFieldsSaved    []string `json:"custom_fields_saved,omitempty"`
+	CustomFieldsNotSaved []string `json:"custom_fields_not_saved,omitempty"`
+	Updated              bool     `json:"updated"`
 }
 
 // ContactTagsOutput defines output for tag operations.
@@ -130,11 +144,13 @@ func RegisterContactTool(server *mcp.Server, toolCtx *mcpctx.ToolContext) {
 
 PREREQUISITE: You must first select a brand using brand(resource: brand, action: select).
 
+A contact's language (a BCP 47 tag: es, fr, pt-BR) picks the translation each sequence and transactional email is sent in: the exact language, else its base (pt), else the original.
+
 Actions and Required Fields:
-- create: Create a new contact (requires: email)
+- create: Create a new contact (requires: email; optional: name, source, language)
 - list: List contacts (optional: tag filter, page, page_size)
-- get: Get contact details with tags (requires: id)
-- update: Update contact name (requires: id, name)
+- get: Get contact details with tags, language and custom fields (requires: id)
+- update: Update a contact (requires: id, and one or more of: name, language, custom_fields)
 - add_tags: Add tags to a contact (requires: id, tags)
 - remove_tags: Remove tags from a contact (requires: id, tags)
 - unsubscribe: Globally unsubscribe a contact (requires: id)
@@ -148,6 +164,8 @@ Examples:
   contact(action: list, tag: "premium")
   contact(action: get, id: "uuid")
   contact(action: update, id: "uuid", name: "Jane Doe")
+  contact(action: update, id: "uuid", language: "pt-BR")
+  contact(action: update, id: "uuid", custom_fields: {"plan": "pro"})
   contact(action: add_tags, id: "uuid", tags: "vip,newsletter")
   contact(action: remove_tags, id: "uuid", tags: "inactive")
   contact(action: unsubscribe, id: "uuid")
@@ -199,6 +217,10 @@ func handleContactCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 	if strings.TrimSpace(input.Email) == "" {
 		return nil, nil, mcpctx.NewValidationError("email is required", "email")
 	}
+	lang, err := email.NormalizeLanguage(input.Language)
+	if err != nil {
+		return nil, nil, mcpctx.NewValidationError(err.Error(), "language")
+	}
 
 	// Check if contact already exists
 	existing, err := toolCtx.DB().GetContactByOrgAndEmail(ctx, db.GetContactByOrgAndEmailParams{
@@ -207,32 +229,38 @@ func handleContactCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 	})
 	if err == nil {
 		// Contact exists
+		if err := email.SetContactLanguage(ctx, toolCtx.DB(), &existing, lang); err != nil {
+			return nil, nil, err
+		}
 		return nil, ContactCreateOutput{
-			ID:      existing.ID,
-			Email:   existing.Email,
-			Name:    existing.Name,
-			Created: false,
+			ID:       existing.ID,
+			Email:    existing.Email,
+			Name:     existing.Name,
+			Language: existing.Language,
+			Created:  false,
 		}, nil
 	}
 
 	contactID := uuid.New().String()
 	contact, err := toolCtx.DB().CreateContact(ctx, db.CreateContactParams{
-		ID:     contactID,
-		OrgID:  sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
-		Email:  input.Email,
-		Name:   input.Name,
-		Source: sql.NullString{String: input.Source, Valid: input.Source != ""},
-		Status: "new",
+		ID:       contactID,
+		OrgID:    sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
+		Email:    input.Email,
+		Name:     input.Name,
+		Source:   sql.NullString{String: input.Source, Valid: input.Source != ""},
+		Status:   "new",
+		Language: lang,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create contact: %w", err)
 	}
 
 	return nil, ContactCreateOutput{
-		ID:      contact.ID,
-		Email:   contact.Email,
-		Name:    contact.Name,
-		Created: true,
+		ID:       contact.ID,
+		Email:    contact.Email,
+		Name:     contact.Name,
+		Language: contact.Language,
+		Created:  true,
 	}, nil
 }
 
@@ -288,6 +316,7 @@ func handleContactList(ctx context.Context, toolCtx *mcpctx.ToolContext, input C
 			Source:        c.Source.String,
 			EmailVerified: c.EmailVerified == 1,
 			Status:        c.Status.String,
+			Language:      c.Language,
 			Tags:          tagNames,
 			CreatedAt:     c.CreatedAt.String,
 		})
@@ -324,6 +353,10 @@ func handleContactGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input Co
 	for _, t := range tags {
 		tagNames = append(tagNames, t.Tag)
 	}
+	fields, err := toolCtx.DB().ContactFields(ctx, contact.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read custom fields: %w", err)
+	}
 
 	return nil, ContactGetOutput{
 		ID:             contact.ID,
@@ -337,6 +370,8 @@ func handleContactGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input Co
 		BlockedAt:      contact.BlockedAt.String,
 		GdprConsent:    int64ToBool(contact.GdprConsent),
 		GdprConsentAt:  contact.GdprConsentAt.String,
+		Language:       contact.Language,
+		CustomFields:   fields,
 		Tags:           tagNames,
 		CreatedAt:      contact.CreatedAt.String,
 		UpdatedAt:      contact.UpdatedAt.String,
@@ -351,12 +386,16 @@ func handleContactUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 	if strings.TrimSpace(input.ID) == "" {
 		return nil, nil, mcpctx.NewValidationError("id is required", "id")
 	}
-	if strings.TrimSpace(input.Name) == "" {
-		return nil, nil, mcpctx.NewValidationError("name is required", "name")
+	if strings.TrimSpace(input.Name) == "" && strings.TrimSpace(input.Language) == "" && len(input.CustomFields) == 0 {
+		return nil, nil, mcpctx.NewValidationError("give what to change: name, language or custom_fields", "name")
+	}
+	lang, err := email.NormalizeLanguage(input.Language)
+	if err != nil {
+		return nil, nil, mcpctx.NewValidationError(err.Error(), "language")
 	}
 
 	// Verify contact exists
-	_, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
+	contact, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
 		ID:    input.ID,
 		OrgID: sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
 	})
@@ -364,18 +403,38 @@ func handleContactUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("contact %s not found", input.ID))
 	}
 
-	err = toolCtx.DB().UpdateContactName(ctx, db.UpdateContactNameParams{
-		ID:   input.ID,
-		Name: input.Name,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to update contact: %w", err)
+	if strings.TrimSpace(input.Name) != "" {
+		err = toolCtx.DB().UpdateContactName(ctx, db.UpdateContactNameParams{
+			ID:   input.ID,
+			Name: input.Name,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to update contact: %w", err)
+		}
+		contact.Name = input.Name
 	}
+	if err := email.SetContactLanguage(ctx, toolCtx.DB(), &contact, lang); err != nil {
+		return nil, nil, err
+	}
+	saved, err := toolCtx.DB().SaveContactFields(ctx, contact.ID, input.CustomFields)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to save custom fields: %w", err)
+	}
+	var notSaved []string
+	for k := range input.CustomFields {
+		if !slices.Contains(saved, k) {
+			notSaved = append(notSaved, k)
+		}
+	}
+	slices.Sort(notSaved)
 
 	return nil, ContactUpdateOutput{
-		ID:      input.ID,
-		Name:    input.Name,
-		Updated: true,
+		ID:                   input.ID,
+		Name:                 contact.Name,
+		Language:             contact.Language,
+		CustomFieldsSaved:    saved,
+		CustomFieldsNotSaved: notSaved,
+		Updated:              true,
 	}, nil
 }
 

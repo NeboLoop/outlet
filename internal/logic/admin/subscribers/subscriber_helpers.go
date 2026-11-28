@@ -40,5 +40,6 @@ func contactToSubscriberInfo(c db.Contact) *types.SubscriberInfo {
 		BlockedAt:           blockedAt,
 		ValidationStatus:    c.ValidationStatus.String,
 		ValidationSubStatus: c.ValidationSubStatus.String,
+		Language:            c.Language,
 	}
 }

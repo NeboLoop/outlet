@@ -164,6 +164,7 @@ type Querier interface {
 	// Campaign Sends
 	CreateCampaignSend(ctx context.Context, arg CreateCampaignSendParams) (CampaignSend, error)
 	CreateContact(ctx context.Context, arg CreateContactParams) (Contact, error)
+	// variables is the enrollment's merge-tag values as a JSON object; '' is none.
 	CreateContactSequenceState(ctx context.Context, arg CreateContactSequenceStateParams) (ContactSequenceState, error)
 	CreateCustomField(ctx context.Context, arg CreateCustomFieldParams) (CustomField, error)
 	// Custom Field Values
@@ -607,6 +608,8 @@ type Querier interface {
 	ListConnectionDomains(ctx context.Context, connectionID sql.NullString) ([]DomainIdentity, error)
 	ListConnectionMailboxes(ctx context.Context, connectionID sql.NullString) ([]Mailbox, error)
 	ListContactSequenceStatesWithDetails(ctx context.Context, arg ListContactSequenceStatesWithDetailsParams) ([]ListContactSequenceStatesWithDetailsRow, error)
+	// Every list subscription of a contact, whatever its status.
+	ListContactSubscriptions(ctx context.Context, contactID string) ([]ListContactSubscriptionsRow, error)
 	ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error)
 	ListContactsByOrg(ctx context.Context, arg ListContactsByOrgParams) ([]Contact, error)
 	ListCustomFieldValuesBySubscriber(ctx context.Context, subscriberID string) ([]ListCustomFieldValuesBySubscriberRow, error)
@@ -796,6 +799,8 @@ type Querier interface {
 	// campaign can also be sent now.
 	ScheduleCampaign(ctx context.Context, arg ScheduleCampaignParams) (EmailCampaign, error)
 	SetCampaignRecipientsCount(ctx context.Context, arg SetCampaignRecipientsCountParams) error
+	// language is a normalized BCP 47 tag (email.NormalizeLanguage), '' unknown.
+	SetContactLanguage(ctx context.Context, arg SetContactLanguageParams) error
 	SetContactVerificationToken(ctx context.Context, arg SetContactVerificationTokenParams) error
 	SetDomainConnection(ctx context.Context, arg SetDomainConnectionParams) (int64, error)
 	// Moves a domain to another of the brand's pathways; an outreach domain's

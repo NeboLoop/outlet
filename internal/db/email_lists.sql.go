@@ -476,6 +476,7 @@ SELECT
     c.gdpr_consent,
     c.gdpr_consent_at,
     c.blocked_at,
+    c.language,
     -- Email stats: count from campaign_sends for this contact
     COALESCE((SELECT COUNT(*) FROM campaign_sends cs WHERE cs.contact_id = c.id), 0) as emails_sent,
     COALESCE((SELECT COUNT(*) FROM campaign_sends cs WHERE cs.contact_id = c.id AND cs.opened_at IS NOT NULL), 0) as emails_opened,
@@ -505,6 +506,7 @@ type GetListSubscriberDetailRow struct {
 	GdprConsent      sql.NullInt64  `json:"gdpr_consent"`
 	GdprConsentAt    sql.NullString `json:"gdpr_consent_at"`
 	BlockedAt        sql.NullString `json:"blocked_at"`
+	Language         string         `json:"language"`
 	EmailsSent       interface{}    `json:"emails_sent"`
 	EmailsOpened     interface{}    `json:"emails_opened"`
 	EmailsClicked    interface{}    `json:"emails_clicked"`
@@ -532,6 +534,7 @@ func (q *Queries) GetListSubscriberDetail(ctx context.Context, id string) (GetLi
 		&i.GdprConsent,
 		&i.GdprConsentAt,
 		&i.BlockedAt,
+		&i.Language,
 		&i.EmailsSent,
 		&i.EmailsOpened,
 		&i.EmailsClicked,
@@ -670,6 +673,39 @@ func (q *Queries) GetSubscriberSequenceEnrollments(ctx context.Context, contactI
 	return items, nil
 }
 
+const listContactSubscriptions = `-- name: ListContactSubscriptions :many
+SELECT id, list_id FROM list_subscribers WHERE contact_id = ?1
+`
+
+type ListContactSubscriptionsRow struct {
+	ID     string `json:"id"`
+	ListID int64  `json:"list_id"`
+}
+
+// Every list subscription of a contact, whatever its status.
+func (q *Queries) ListContactSubscriptions(ctx context.Context, contactID string) ([]ListContactSubscriptionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listContactSubscriptions, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContactSubscriptionsRow
+	for rows.Next() {
+		var i ListContactSubscriptionsRow
+		if err := rows.Scan(&i.ID, &i.ListID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomFieldValuesForSubscribers = `-- name: ListCustomFieldValuesForSubscribers :many
 SELECT subscriber_id, field_id, value FROM custom_field_values
 WHERE subscriber_id IN (/*SLICE:subscriber_ids*/?)
@@ -780,7 +816,7 @@ func (q *Queries) ListEmailLists(ctx context.Context, arg ListEmailListsParams) 
 }
 
 const listListSubscribers = `-- name: ListListSubscribers :many
-SELECT ls.id, ls.list_id, ls.contact_id, ls.status, ls.verification_token, ls.verification_sent_at, ls.verified_at, ls.subscribed_at, ls.unsubscribed_at, c.email, c.name, c.validation_status, c.validation_sub_status
+SELECT ls.id, ls.list_id, ls.contact_id, ls.status, ls.verification_token, ls.verification_sent_at, ls.verified_at, ls.subscribed_at, ls.unsubscribed_at, c.email, c.name, c.validation_status, c.validation_sub_status, c.language
 FROM list_subscribers ls
 JOIN contacts c ON c.id = ls.contact_id
 WHERE ls.list_id = ?1
@@ -810,6 +846,7 @@ type ListListSubscribersRow struct {
 	Name                string         `json:"name"`
 	ValidationStatus    sql.NullString `json:"validation_status"`
 	ValidationSubStatus sql.NullString `json:"validation_sub_status"`
+	Language            string         `json:"language"`
 }
 
 func (q *Queries) ListListSubscribers(ctx context.Context, arg ListListSubscribersParams) ([]ListListSubscribersRow, error) {
@@ -840,6 +877,7 @@ func (q *Queries) ListListSubscribers(ctx context.Context, arg ListListSubscribe
 			&i.Name,
 			&i.ValidationStatus,
 			&i.ValidationSubStatus,
+			&i.Language,
 		); err != nil {
 			return nil, err
 		}

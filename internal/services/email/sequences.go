@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -96,6 +97,31 @@ func (s *SequenceService) GetCustomFieldsForContact(ctx context.Context, contact
 	}
 
 	return result
+}
+
+// mergeFields is what fills a contact's merge tags in the emails of one
+// sequence: their custom fields on the sequence's list, and over those the
+// variables they were enrolled with.
+func (s *SequenceService) mergeFields(ctx context.Context, contactID, sequenceID string, listID sql.NullInt64) map[string]string {
+	fields := make(map[string]string)
+	if listID.Valid {
+		fields = s.GetCustomFieldsForContact(ctx, contactID, listID.Int64)
+	}
+	state, err := s.db.GetSequenceStateFull(ctx, db.GetSequenceStateFullParams{
+		ContactID:  sql.NullString{String: contactID, Valid: true},
+		SequenceID: sql.NullString{String: sequenceID, Valid: true},
+	})
+	if err != nil {
+		return fields
+	}
+	var vars map[string]string
+	if err := json.Unmarshal([]byte(state.Variables), &vars); err != nil {
+		logx.Errorf("Enrollment variables of contact %s in sequence %s: %v", contactID, sequenceID, err)
+	}
+	for k, v := range vars {
+		fields[k] = v
+	}
+	return fields
 }
 
 // generateTrackingToken creates a cryptographically secure random token
@@ -462,8 +488,8 @@ func (s *SequenceService) renderQueued(ctx context.Context, email db.GetPendingE
 		template, err := s.db.GetTemplateByID(ctx, email.TemplateID.String)
 		if err == nil && template.SequenceID.Valid {
 			sequence, err := s.db.GetSequenceByID(ctx, template.SequenceID.String)
-			if err == nil && sequence.ListID.Valid {
-				tplCtx.CustomFields = s.GetCustomFieldsForContact(ctx, email.ContactID.String, sequence.ListID.Int64)
+			if err == nil {
+				tplCtx.CustomFields = s.mergeFields(ctx, email.ContactID.String, sequence.ID, sequence.ListID)
 			}
 		}
 	}

@@ -81,6 +81,7 @@ func (l *ListListSubscribersLogic) ListListSubscribers(req *types.ListSubscriber
 			UnsubscribedAt:      utils.FormatNullString(sub.UnsubscribedAt),
 			ValidationStatus:    sub.ValidationStatus.String,
 			ValidationSubStatus: sub.ValidationSubStatus.String,
+			Language:            sub.Language,
 		})
 	}
 

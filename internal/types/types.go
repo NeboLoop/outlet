@@ -247,12 +247,14 @@ type ContactRequest struct {
 	UtmMedium   string            `json:"utm_medium,optional"`
 	UtmCampaign string            `json:"utm_campaign,optional"`
 	Meta        map[string]string `json:"meta,optional"`
+	Language    string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation. Also updates an existing contact
 }
 
 type ContactResponse struct {
-	Id    string `json:"id"`
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	Id       string `json:"id"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Language string `json:"language"`
 }
 
 type ContactStatsPoint struct {
@@ -676,6 +678,7 @@ type EnrollSequenceRequest struct {
 	Variables    map[string]string `json:"variables,optional"`     // Custom merge fields
 	StartAtStep  int               `json:"start_at_step,optional"` // Skip to specific step (1-indexed)
 	ScheduledFor string            `json:"scheduled_for,optional"` // Delay start (RFC3339)
+	Language     string            `json:"language,optional"`      // Sets the contact's language (BCP 47: es, pt-BR)
 }
 
 type EnrollSequenceResponse struct {
@@ -1134,6 +1137,7 @@ type ListSubscriberInfo struct {
 	UnsubscribedAt      string `json:"unsubscribed_at,omitempty"`
 	ValidationStatus    string `json:"validation_status,optional"`
 	ValidationSubStatus string `json:"validation_sub_status,optional"`
+	Language            string `json:"language"`
 }
 
 type ListSubscribersRequest struct {
@@ -2194,6 +2198,7 @@ type SDKContactInfo struct {
 	Tags          []string          `json:"tags"`
 	Lists         []string          `json:"lists"` // List slugs subscribed to
 	CustomFields  map[string]string `json:"custom_fields,omitempty"`
+	Language      string            `json:"language"` // BCP 47 tag, empty when unknown
 	Source        string            `json:"source,omitempty"`
 	EmailsSent    int               `json:"emails_sent"`
 	EmailsOpened  int               `json:"emails_opened"`
@@ -2431,6 +2436,7 @@ type SubscribeRequest struct {
 	Email        string            `json:"email"`
 	Name         string            `json:"name,optional"`
 	CustomFields map[string]string `json:"custom_fields,optional"`
+	Language     string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 
 type SubscriberActionRequest struct {
@@ -2452,6 +2458,7 @@ type SubscriberDetailResponse struct {
 	GdprConsent         bool                     `json:"gdpr_consent"`
 	GdprConsentAt       string                   `json:"gdpr_consent_at,omitempty"`
 	BlockedAt           string                   `json:"blocked_at,omitempty"`
+	Language            string                   `json:"language"`
 	EmailsSent          int64                    `json:"emails_sent"`
 	EmailsOpened        int64                    `json:"emails_opened"`
 	EmailsClicked       int64                    `json:"emails_clicked"`
@@ -2476,6 +2483,7 @@ type SubscriberInfo struct {
 	BlockedAt           string `json:"blocked_at,optional"`
 	ValidationStatus    string `json:"validation_status,optional"`
 	ValidationSubStatus string `json:"validation_sub_status,optional"`
+	Language            string `json:"language"`
 }
 
 type SuppressedEmailInfo struct {
@@ -2600,7 +2608,8 @@ type UpdateContactRequest struct {
 	Name         string            `json:"name,optional"`
 	Phone        string            `json:"phone,optional"`
 	Company      string            `json:"company,optional"`
-	CustomFields map[string]string `json:"custom_fields,optional"`
+	CustomFields map[string]string `json:"custom_fields,optional"` // Saved on each list the contact is on that defines the field
+	Language     string            `json:"language,optional"`      // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 
 type UpdateCustomFieldRequest struct {

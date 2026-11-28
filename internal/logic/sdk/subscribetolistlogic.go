@@ -49,6 +49,10 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 	if req.Slug == "" {
 		return &types.Response{Success: false, Message: "List slug is required"}, nil
 	}
+	lang, err := emailsvc.NormalizeLanguage(req.Language)
+	if err != nil {
+		return &types.Response{Success: false, Message: err.Error()}, nil
+	}
 
 	// Get the email list by slug
 	list, err := l.svcCtx.DB.GetEmailListByOrgAndSlug(l.ctx, db.GetEmailListByOrgAndSlugParams{
@@ -77,17 +81,21 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 	if err != nil {
 		// Contact doesn't exist - create it
 		contact, err = l.svcCtx.DB.CreateContact(l.ctx, db.CreateContactParams{
-			ID:     uuid.New().String(),
-			OrgID:  sql.NullString{String: orgID, Valid: true},
-			Name:   req.Name,
-			Email:  req.Email,
-			Source: sql.NullString{String: "list:" + req.Slug, Valid: true},
-			Status: "new",
+			ID:       uuid.New().String(),
+			OrgID:    sql.NullString{String: orgID, Valid: true},
+			Name:     req.Name,
+			Email:    req.Email,
+			Source:   sql.NullString{String: "list:" + req.Slug, Valid: true},
+			Status:   "new",
+			Language: lang,
 		})
 		if err != nil {
 			l.Errorf("Failed to create contact: %v", err)
 			return &types.Response{Success: false, Message: "Failed to subscribe"}, nil
 		}
+	} else if err := emailsvc.SetContactLanguage(l.ctx, l.svcCtx.DB, &contact, lang); err != nil {
+		l.Errorf("Failed to save language: %v", err)
+		return &types.Response{Success: false, Message: "Failed to subscribe"}, nil
 	}
 
 	// Handle double opt-in if enabled

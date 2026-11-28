@@ -353,6 +353,7 @@ type (
 		UnsubscribedAt      string `json:"unsubscribed_at,omitempty"`
 		ValidationStatus    string `json:"validation_status,optional"`
 		ValidationSubStatus string `json:"validation_sub_status,optional"`
+		Language            string `json:"language"`
 	}
 	ListSubscribersResponse {
 		Subscribers []ListSubscriberInfo `json:"subscribers"`
@@ -398,6 +399,7 @@ type (
 		GdprConsent         bool                     `json:"gdpr_consent"`
 		GdprConsentAt       string                   `json:"gdpr_consent_at,omitempty"`
 		BlockedAt           string                   `json:"blocked_at,omitempty"`
+		Language            string                   `json:"language"`
 		EmailsSent          int64                    `json:"emails_sent"`
 		EmailsOpened        int64                    `json:"emails_opened"`
 		EmailsClicked       int64                    `json:"emails_clicked"`
@@ -522,6 +524,7 @@ type (
 		BlockedAt           string `json:"blocked_at,optional"`
 		ValidationStatus    string `json:"validation_status,optional"`
 		ValidationSubStatus string `json:"validation_sub_status,optional"`
+		Language            string `json:"language"`
 	}
 	SubscriberActionRequest {
 		Id string `path:"id"`
@@ -947,11 +950,13 @@ type (
 		UtmMedium   string            `json:"utm_medium,optional"`
 		UtmCampaign string            `json:"utm_campaign,optional"`
 		Meta        map[string]string `json:"meta,optional"`
+		Language    string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation. Also updates an existing contact
 	}
 	ContactResponse {
-		Id    string `json:"id"`
-		Email string `json:"email"`
-		Name  string `json:"name"`
+		Id       string `json:"id"`
+		Email    string `json:"email"`
+		Name     string `json:"name"`
+		Language string `json:"language"`
 	}
 	// List subscription
 	SubscribeRequest {
@@ -959,6 +964,7 @@ type (
 		Email        string            `json:"email"`
 		Name         string            `json:"name,optional"`
 		CustomFields map[string]string `json:"custom_fields,optional"`
+		Language     string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation
 	}
 	// ========== Webhook Types ==========
 	StripeWebhookPath {
@@ -1160,6 +1166,7 @@ type (
 		Variables    map[string]string `json:"variables,optional"` // Custom merge fields
 		StartAtStep  int               `json:"start_at_step,optional"` // Skip to specific step (1-indexed)
 		ScheduledFor string            `json:"scheduled_for,optional"` // Delay start (RFC3339)
+		Language     string            `json:"language,optional"` // Sets the contact's language (BCP 47: es, pt-BR)
 	}
 	EnrollSequenceResponse {
 		Success      bool   `json:"success"`
@@ -1215,6 +1222,7 @@ type (
 		Tags          []string          `json:"tags"`
 		Lists         []string          `json:"lists"` // List slugs subscribed to
 		CustomFields  map[string]string `json:"custom_fields,omitempty"`
+		Language      string            `json:"language"` // BCP 47 tag, empty when unknown
 		Source        string            `json:"source,omitempty"`
 		// Email engagement stats
 		EmailsSent    int    `json:"emails_sent"`
@@ -1232,7 +1240,8 @@ type (
 		Name         string            `json:"name,optional"`
 		Phone        string            `json:"phone,optional"`
 		Company      string            `json:"company,optional"`
-		CustomFields map[string]string `json:"custom_fields,optional"`
+		CustomFields map[string]string `json:"custom_fields,optional"` // Saved on each list the contact is on that defines the field
+		Language     string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation
 	}
 	AddContactTagsRequest {
 		Id   string   `path:"id"` // Contact ID or email

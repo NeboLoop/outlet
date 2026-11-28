@@ -255,12 +255,14 @@ export interface ContactRequest {
 	utm_medium?: string
 	utm_campaign?: string
 	meta?: { [key: string]: string }
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation. Also updates an existing contact
 }
 
 export interface ContactResponse {
 	id: string
 	email: string
 	name: string
+	language: string
 }
 
 export interface ContactStatsPoint {
@@ -709,6 +711,7 @@ export interface EnrollSequenceRequest {
 	variables?: { [key: string]: string } // Custom merge fields
 	start_at_step?: number // Skip to specific step (1-indexed)
 	scheduled_for?: string // Delay start (RFC3339)
+	language?: string // Sets the contact's language (BCP 47: es, pt-BR)
 }
 
 export interface EnrollSequenceResponse {
@@ -1222,6 +1225,7 @@ export interface ListSubscriberInfo {
 	unsubscribed_at?: string
 	validation_status?: string
 	validation_sub_status?: string
+	language: string
 }
 
 export interface ListSubscribersRequest {
@@ -2324,6 +2328,7 @@ export interface SDKContactInfo {
 	tags: Array<string>
 	lists: Array<string> // List slugs subscribed to
 	custom_fields?: { [key: string]: string }
+	language: string // BCP 47 tag, empty when unknown
 	source?: string
 	// Email engagement stats
 	emails_sent: number
@@ -2569,6 +2574,7 @@ export interface SubscribeRequest {
 	email: string
 	name?: string
 	custom_fields?: { [key: string]: string }
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 export interface SubscribeRequestParams {
 }
@@ -2593,6 +2599,7 @@ export interface SubscriberDetailResponse {
 	gdpr_consent: boolean
 	gdpr_consent_at?: string
 	blocked_at?: string
+	language: string
 	emails_sent: number
 	emails_opened: number
 	emails_clicked: number
@@ -2617,6 +2624,7 @@ export interface SubscriberInfo {
 	blocked_at?: string
 	validation_status?: string
 	validation_sub_status?: string
+	language: string
 }
 
 export interface SuppressedEmailInfo {
@@ -2742,7 +2750,8 @@ export interface UpdateContactRequest {
 	name?: string
 	phone?: string
 	company?: string
-	custom_fields?: { [key: string]: string }
+	custom_fields?: { [key: string]: string } // Saved on each list the contact is on that defines the field
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 export interface UpdateContactRequestParams {
 }

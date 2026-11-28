@@ -3,12 +3,14 @@ package sequences
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -40,7 +42,10 @@ func (l *EnrollInSequenceLogic) EnrollInSequence(req *types.EnrollSequenceReques
 
 // Enroll puts one of a brand's contacts into one of its sequences. It is the
 // one way to enroll someone by hand: the SDK route calls it for the brand of
-// the API key, the admin route for the brand the signed-in member works in.
+// the API key, the admin route for the brand the signed-in member works in,
+// and the MCP enrollment.enroll action for the brand of the call. Its
+// variables fill merge tags in this sequence's emails for this contact; its
+// language becomes the contact's.
 func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *types.EnrollSequenceRequest) (*types.EnrollSequenceResponse, error) {
 	l := logx.WithContext(ctx)
 	if req.Email == "" {
@@ -48,6 +53,14 @@ func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *
 	}
 	if req.SequenceSlug == "" {
 		return &types.EnrollSequenceResponse{Success: false}, errorx.NewBadRequestError("sequence_slug is required")
+	}
+	lang, err := email.NormalizeLanguage(req.Language)
+	if err != nil {
+		return &types.EnrollSequenceResponse{Success: false}, errorx.NewBadRequestError(err.Error())
+	}
+	variables, err := json.Marshal(req.Variables)
+	if err != nil || len(req.Variables) == 0 {
+		variables = []byte("{}")
 	}
 
 	sequence, err := svcCtx.DB.GetSequenceByOrgAndSlug(ctx, db.GetSequenceByOrgAndSlugParams{
@@ -70,6 +83,9 @@ func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *
 	if err != nil {
 		l.Errorf("Contact not found: %s, error: %v", req.Email, err)
 		return &types.EnrollSequenceResponse{Success: false}, errorx.NewNotFoundError("contact not found")
+	}
+	if err := email.SetContactLanguage(ctx, svcCtx.DB, &contact, lang); err != nil {
+		return &types.EnrollSequenceResponse{Success: false}, err
 	}
 
 	existingState, err := svcCtx.DB.GetContactSequenceState(ctx, db.GetContactSequenceStateParams{
@@ -99,6 +115,7 @@ func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *
 		ContactID:       sql.NullString{String: contact.ID, Valid: true},
 		SequenceID:      sql.NullString{String: sequence.ID, Valid: true},
 		CurrentPosition: sql.NullInt64{Int64: startPosition, Valid: true},
+		Variables:       string(variables),
 	})
 	if err != nil {
 		l.Errorf("Failed to create sequence state: %v", err)

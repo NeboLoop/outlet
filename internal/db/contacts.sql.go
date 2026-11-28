@@ -132,21 +132,22 @@ func (q *Queries) CountUnconfirmedContactsOlderThan(ctx context.Context, arg Cou
 
 const createContact = `-- name: CreateContact :one
 INSERT INTO contacts (
-    id, org_id, name, email, source, status, created_at, updated_at
+    id, org_id, name, email, source, status, language, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
-    ?5, COALESCE(?6, 'new'),
+    ?5, COALESCE(?6, 'new'), ?7,
     datetime('now'), datetime('now')
-) RETURNING id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at
+) RETURNING id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at
 `
 
 type CreateContactParams struct {
-	ID     string         `json:"id"`
-	OrgID  sql.NullString `json:"org_id"`
-	Name   string         `json:"name"`
-	Email  string         `json:"email"`
-	Source sql.NullString `json:"source"`
-	Status interface{}    `json:"status"`
+	ID       string         `json:"id"`
+	OrgID    sql.NullString `json:"org_id"`
+	Name     string         `json:"name"`
+	Email    string         `json:"email"`
+	Source   sql.NullString `json:"source"`
+	Status   interface{}    `json:"status"`
+	Language string         `json:"language"`
 }
 
 func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (Contact, error) {
@@ -157,6 +158,7 @@ func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (C
 		arg.Email,
 		arg.Source,
 		arg.Status,
+		arg.Language,
 	)
 	var i Contact
 	err := row.Scan(
@@ -176,6 +178,7 @@ func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (C
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -302,7 +305,7 @@ func (q *Queries) GetAllOrgsContactStats(ctx context.Context) ([]GetAllOrgsConta
 }
 
 const getContact = `-- name: GetContact :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts WHERE id = ?1
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts WHERE id = ?1
 `
 
 func (q *Queries) GetContact(ctx context.Context, id string) (Contact, error) {
@@ -325,6 +328,7 @@ func (q *Queries) GetContact(ctx context.Context, id string) (Contact, error) {
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -333,7 +337,7 @@ func (q *Queries) GetContact(ctx context.Context, id string) (Contact, error) {
 }
 
 const getContactByEmail = `-- name: GetContactByEmail :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts WHERE email = ?1 ORDER BY created_at DESC LIMIT 1
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts WHERE email = ?1 ORDER BY created_at DESC LIMIT 1
 `
 
 func (q *Queries) GetContactByEmail(ctx context.Context, email string) (Contact, error) {
@@ -356,6 +360,7 @@ func (q *Queries) GetContactByEmail(ctx context.Context, email string) (Contact,
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -364,7 +369,7 @@ func (q *Queries) GetContactByEmail(ctx context.Context, email string) (Contact,
 }
 
 const getContactByID = `-- name: GetContactByID :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts WHERE id = ?1
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts WHERE id = ?1
 `
 
 func (q *Queries) GetContactByID(ctx context.Context, id string) (Contact, error) {
@@ -387,6 +392,7 @@ func (q *Queries) GetContactByID(ctx context.Context, id string) (Contact, error
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -395,7 +401,7 @@ func (q *Queries) GetContactByID(ctx context.Context, id string) (Contact, error
 }
 
 const getContactByOrgAndEmail = `-- name: GetContactByOrgAndEmail :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts
 WHERE org_id = ?1 AND email = ?2
 ORDER BY created_at DESC LIMIT 1
 `
@@ -425,6 +431,7 @@ func (q *Queries) GetContactByOrgAndEmail(ctx context.Context, arg GetContactByO
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -433,7 +440,7 @@ func (q *Queries) GetContactByOrgAndEmail(ctx context.Context, arg GetContactByO
 }
 
 const getContactByOrgID = `-- name: GetContactByOrgID :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts
 WHERE id = ?1 AND org_id = ?2
 `
 
@@ -462,6 +469,7 @@ func (q *Queries) GetContactByOrgID(ctx context.Context, arg GetContactByOrgIDPa
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -470,7 +478,7 @@ func (q *Queries) GetContactByOrgID(ctx context.Context, arg GetContactByOrgIDPa
 }
 
 const getContactByVerificationToken = `-- name: GetContactByVerificationToken :one
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts WHERE verification_token = ?1
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts WHERE verification_token = ?1
 `
 
 func (q *Queries) GetContactByVerificationToken(ctx context.Context, token sql.NullString) (Contact, error) {
@@ -493,6 +501,7 @@ func (q *Queries) GetContactByVerificationToken(ctx context.Context, token sql.N
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -797,7 +806,7 @@ func (q *Queries) GlobalUnsubscribeByOrgAndEmail(ctx context.Context, arg Global
 }
 
 const listContacts = `-- name: ListContacts :many
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts
 ORDER BY created_at DESC
 LIMIT ?2 OFFSET ?1
 `
@@ -833,6 +842,7 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 			&i.Status,
 			&i.GdprConsent,
 			&i.GdprConsentAt,
+			&i.Language,
 			&i.ValidationStatus,
 			&i.ValidationSubStatus,
 			&i.ValidatedAt,
@@ -851,7 +861,7 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 }
 
 const listContactsByOrg = `-- name: ListContactsByOrg :many
-SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at FROM contacts
+SELECT id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at FROM contacts
 WHERE org_id = ?1
 ORDER BY created_at DESC
 LIMIT ?3 OFFSET ?2
@@ -889,6 +899,7 @@ func (q *Queries) ListContactsByOrg(ctx context.Context, arg ListContactsByOrgPa
 			&i.Status,
 			&i.GdprConsent,
 			&i.GdprConsentAt,
+			&i.Language,
 			&i.ValidationStatus,
 			&i.ValidationSubStatus,
 			&i.ValidatedAt,
@@ -925,6 +936,23 @@ WHERE id = ?1
 
 func (q *Queries) ResubscribeContact(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, resubscribeContact, id)
+	return err
+}
+
+const setContactLanguage = `-- name: SetContactLanguage :exec
+UPDATE contacts
+SET language = ?1, updated_at = datetime('now')
+WHERE id = ?2
+`
+
+type SetContactLanguageParams struct {
+	Language string `json:"language"`
+	ID       string `json:"id"`
+}
+
+// language is a normalized BCP 47 tag (email.NormalizeLanguage), ” unknown.
+func (q *Queries) SetContactLanguage(ctx context.Context, arg SetContactLanguageParams) error {
+	_, err := q.db.ExecContext(ctx, setContactLanguage, arg.Language, arg.ID)
 	return err
 }
 
@@ -1010,7 +1038,7 @@ UPDATE contacts
 SET name = COALESCE(NULLIF(?1, ''), name),
     updated_at = datetime('now')
 WHERE id = ?2 AND org_id = ?3
-RETURNING id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, validation_status, validation_sub_status, validated_at
+RETURNING id, org_id, name, email, source, created_at, updated_at, email_verified, verification_token, verification_sent_at, verified_at, unsubscribed_at, blocked_at, status, gdpr_consent, gdpr_consent_at, language, validation_status, validation_sub_status, validated_at
 `
 
 type UpdateSDKContactParams struct {
@@ -1039,6 +1067,7 @@ func (q *Queries) UpdateSDKContact(ctx context.Context, arg UpdateSDKContactPara
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,

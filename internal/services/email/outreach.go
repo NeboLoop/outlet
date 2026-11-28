@@ -96,10 +96,7 @@ func (s *SequenceService) WriteOutreachStep(ctx context.Context, seq db.EmailSeq
 	if err != nil {
 		return OutreachStep{}, err
 	}
-	fields := map[string]string{}
-	if seq.ListID.Valid {
-		fields = s.GetCustomFieldsForContact(ctx, contact.ID, seq.ListID.Int64)
-	}
+	fields := s.mergeFields(ctx, contact.ID, seq.ID, seq.ListID)
 	fields["sender_name"] = mb.FromName
 	if f := strings.Fields(mb.FromName); len(f) > 0 {
 		fields["sender_first"] = f[0]
