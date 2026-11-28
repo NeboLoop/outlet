@@ -149,9 +149,9 @@ func (q *Queries) CountTemplatesBySequence(ctx context.Context, sequenceID sql.N
 }
 
 const createContactSequenceState = `-- name: CreateContactSequenceState :one
-INSERT INTO contact_sequence_state (id, contact_id, sequence_id, current_position, started_at)
-VALUES (?1, ?2, ?3, ?4, datetime('now'))
-RETURNING id, contact_id, sequence_id, current_position, is_active, started_at, completed_at, unsubscribed_at, paused_at, mailbox_id, stopped_reason
+INSERT INTO contact_sequence_state (id, contact_id, sequence_id, current_position, variables, started_at)
+VALUES (?1, ?2, ?3, ?4, COALESCE(NULLIF(?5, ''), '{}'), datetime('now'))
+RETURNING id, contact_id, sequence_id, current_position, is_active, started_at, completed_at, unsubscribed_at, paused_at, mailbox_id, stopped_reason, variables
 `
 
 type CreateContactSequenceStateParams struct {
@@ -159,14 +159,17 @@ type CreateContactSequenceStateParams struct {
 	ContactID       sql.NullString `json:"contact_id"`
 	SequenceID      sql.NullString `json:"sequence_id"`
 	CurrentPosition sql.NullInt64  `json:"current_position"`
+	Variables       interface{}    `json:"variables"`
 }
 
+// variables is the enrollment's merge-tag values as a JSON object; ” is none.
 func (q *Queries) CreateContactSequenceState(ctx context.Context, arg CreateContactSequenceStateParams) (ContactSequenceState, error) {
 	row := q.db.QueryRowContext(ctx, createContactSequenceState,
 		arg.ID,
 		arg.ContactID,
 		arg.SequenceID,
 		arg.CurrentPosition,
+		arg.Variables,
 	)
 	var i ContactSequenceState
 	err := row.Scan(
@@ -181,6 +184,7 @@ func (q *Queries) CreateContactSequenceState(ctx context.Context, arg CreateCont
 		&i.PausedAt,
 		&i.MailboxID,
 		&i.StoppedReason,
+		&i.Variables,
 	)
 	return i, err
 }
@@ -390,7 +394,7 @@ func (q *Queries) GetConfirmationTemplate(ctx context.Context, sequenceID sql.Nu
 }
 
 const getContactByTrackingToken = `-- name: GetContactByTrackingToken :one
-SELECT c.id, c.org_id, c.name, c.email, c.source, c.created_at, c.updated_at, c.email_verified, c.verification_token, c.verification_sent_at, c.verified_at, c.unsubscribed_at, c.blocked_at, c.status, c.gdpr_consent, c.gdpr_consent_at, c.validation_status, c.validation_sub_status, c.validated_at FROM contacts c
+SELECT c.id, c.org_id, c.name, c.email, c.source, c.created_at, c.updated_at, c.email_verified, c.verification_token, c.verification_sent_at, c.verified_at, c.unsubscribed_at, c.blocked_at, c.status, c.gdpr_consent, c.gdpr_consent_at, c.language, c.validation_status, c.validation_sub_status, c.validated_at FROM contacts c
 JOIN email_queue eq ON eq.contact_id = c.id
 WHERE eq.tracking_token = ?1
 `
@@ -415,6 +419,7 @@ func (q *Queries) GetContactByTrackingToken(ctx context.Context, trackingToken s
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -804,7 +809,7 @@ func (q *Queries) GetNextTemplate(ctx context.Context, arg GetNextTemplateParams
 const getPendingEmails = `-- name: GetPendingEmails :many
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
        et.subject, et.html_body, et.template_type, et.is_transactional,
-       c.email, c.name,
+       c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html,
        CAST(COALESCE(o.mailing_address, '') AS TEXT) AS mailing_address
@@ -831,6 +836,7 @@ type GetPendingEmailsRow struct {
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
 	Email           string         `json:"email"`
 	Name            string         `json:"name"`
+	Language        string         `json:"language"`
 	OrgID           string         `json:"org_id"`
 	DesignHtml      string         `json:"design_html"`
 	MailingAddress  string         `json:"mailing_address"`
@@ -860,6 +866,7 @@ func (q *Queries) GetPendingEmails(ctx context.Context, claimToken sql.NullStrin
 			&i.IsTransactional,
 			&i.Email,
 			&i.Name,
+			&i.Language,
 			&i.OrgID,
 			&i.DesignHtml,
 			&i.MailingAddress,

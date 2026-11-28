@@ -107,7 +107,9 @@ var policy = map[string]toolPolicy{
 		"sequence.update": write(member), "sequence.delete": write(member), "sequence.stats": read(member),
 		"template.create": write(member), "template.list": read(member), "template.get": read(member),
 		"template.update": write(member), "template.delete": write(member),
-		"enrollment.enroll": write(member), "enrollment.unenroll": write(member), "enrollment.pause": write(member),
+		"translation.set": write(member), "translation.list": read(member), "translation.get": read(member),
+		"translation.delete": write(member),
+		"enrollment.enroll":  write(member), "enrollment.unenroll": write(member), "enrollment.pause": write(member),
 		"enrollment.resume": write(member), "enrollment.list": read(member),
 		"entry_rule.create": write(member), "entry_rule.list": read(member), "entry_rule.update": write(member),
 		"entry_rule.delete": write(member),
@@ -124,6 +126,8 @@ var policy = map[string]toolPolicy{
 	"transactional": {rules: map[string]rule{
 		"create": write(member), "list": read(member), "get": read(member), "update": write(member),
 		"delete": write(member), "stats": read(member),
+		"set_translation": write(member), "list_translations": read(member), "get_translation": read(member),
+		"delete_translation": write(member),
 	}},
 	"stats": {resources: true, rules: map[string]rule{
 		"overview.get": read(member), "email.get": read(member), "contact.get": read(member),

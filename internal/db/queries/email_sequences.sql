@@ -130,7 +130,7 @@ WHERE id IN (
 -- mailing address.
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
        et.subject, et.html_body, et.template_type, et.is_transactional,
-       c.email, c.name,
+       c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html,
        CAST(COALESCE(o.mailing_address, '') AS TEXT) AS mailing_address
@@ -177,8 +177,9 @@ FROM contact_sequence_state
 WHERE contact_id = sqlc.arg(contact_id) AND sequence_id = sqlc.arg(sequence_id);
 
 -- name: CreateContactSequenceState :one
-INSERT INTO contact_sequence_state (id, contact_id, sequence_id, current_position, started_at)
-VALUES (sqlc.arg(id), sqlc.arg(contact_id), sqlc.arg(sequence_id), sqlc.arg(current_position), datetime('now'))
+-- variables is the enrollment's merge-tag values as a JSON object; '' is none.
+INSERT INTO contact_sequence_state (id, contact_id, sequence_id, current_position, variables, started_at)
+VALUES (sqlc.arg(id), sqlc.arg(contact_id), sqlc.arg(sequence_id), sqlc.arg(current_position), COALESCE(NULLIF(sqlc.arg(variables), ''), '{}'), datetime('now'))
 RETURNING *;
 
 -- name: UpdateContactSequencePosition :exec

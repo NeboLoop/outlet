@@ -93,6 +93,7 @@ SELECT
     eq.status,
     c.email,
     c.name,
+    c.language,
     et.subject,
     et.html_body,
     et.template_type,

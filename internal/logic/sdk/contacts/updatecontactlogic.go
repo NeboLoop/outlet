@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/middleware"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -31,6 +33,11 @@ func (l *UpdateContactLogic) UpdateContact(req *types.UpdateContactRequest) (res
 	orgID, ok := l.ctx.Value(middleware.OrgIDKey).(string)
 	if !ok {
 		return nil, nil
+	}
+
+	lang, err := email.NormalizeLanguage(req.Language)
+	if err != nil {
+		return nil, errorx.NewBadRequestError(err.Error())
 	}
 
 	var contact db.Contact
@@ -68,6 +75,21 @@ func (l *UpdateContactLogic) UpdateContact(req *types.UpdateContactRequest) (res
 		l.Errorf("Failed to update contact: %v", err)
 		return nil, err
 	}
+	if err := email.SetContactLanguage(l.ctx, l.svcCtx.DB, &updated, lang); err != nil {
+		return nil, err
+	}
+	// Custom fields are kept per list: each is saved on the lists the
+	// contact is on that define it.
+	if saved, err := l.svcCtx.DB.SaveContactFields(l.ctx, updated.ID, req.CustomFields); err != nil {
+		l.Errorf("Failed to save custom fields: %v", err)
+		return nil, err
+	} else if len(saved) < len(req.CustomFields) {
+		l.Infof("Contact %s: saved custom fields %v of %d given; no list of theirs defines the others", updated.ID, saved, len(req.CustomFields))
+	}
+	fields, err := l.svcCtx.DB.ContactFields(l.ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	// Get contact tags
 	tags, _ := l.svcCtx.DB.GetContactTags(l.ctx, sql.NullString{String: updated.ID, Valid: true})
@@ -98,6 +120,8 @@ func (l *UpdateContactLogic) UpdateContact(req *types.UpdateContactRequest) (res
 		EmailVerified: updated.EmailVerified == 1,
 		Tags:          tagList,
 		Lists:         []string{},
+		CustomFields:  fields,
+		Language:      updated.Language,
 		Source:        updated.Source.String,
 		CreatedAt:     updated.CreatedAt.String,
 		UpdatedAt:     updated.UpdatedAt.String,

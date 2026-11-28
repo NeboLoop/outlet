@@ -255,12 +255,14 @@ export interface ContactRequest {
 	utm_medium?: string
 	utm_campaign?: string
 	meta?: { [key: string]: string }
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation. Also updates an existing contact
 }
 
 export interface ContactResponse {
 	id: string
 	email: string
 	name: string
+	language: string
 }
 
 export interface ContactStatsPoint {
@@ -709,6 +711,7 @@ export interface EnrollSequenceRequest {
 	variables?: { [key: string]: string } // Custom merge fields
 	start_at_step?: number // Skip to specific step (1-indexed)
 	scheduled_for?: string // Delay start (RFC3339)
+	language?: string // Sets the contact's language (BCP 47: es, pt-BR)
 }
 
 export interface EnrollSequenceResponse {
@@ -1222,6 +1225,7 @@ export interface ListSubscriberInfo {
 	unsubscribed_at?: string
 	validation_status?: string
 	validation_sub_status?: string
+	language: string
 }
 
 export interface ListSubscribersRequest {
@@ -1259,6 +1263,16 @@ export interface ListTransactionalEmailsRequest {
 export interface ListTransactionalEmailsResponse {
 	templates: Array<TransactionalEmailInfo>
 	total: number
+}
+
+export interface ListTranslationsRequest {
+}
+export interface ListTranslationsRequestParams {
+}
+
+export interface ListTranslationsResponse {
+	master_version: string // the original's version now
+	translations: Array<TranslationInfo>
 }
 
 export interface ListValidationJobsRequest {
@@ -2325,6 +2339,7 @@ export interface SDKContactInfo {
 	tags: Array<string>
 	lists: Array<string> // List slugs subscribed to
 	custom_fields?: { [key: string]: string }
+	language: string // BCP 47 tag, empty when unknown
 	source?: string
 	// Email engagement stats
 	emails_sent: number
@@ -2388,6 +2403,7 @@ export interface SendEmailRequest {
 	list_slug?: string // Marketing only, and required for it: the list the recipient subscribed to. Sent only to an active subscriber, with an unsubscribe link
 	track_opens?: boolean // Add an open pixel
 	track_clicks?: boolean // Send links through click tracking
+	language?: string // With template_slug: the translation to send (BCP 47: es, pt-BR); default the recipient contact's language
 }
 
 export interface SendEmailResponse {
@@ -2530,6 +2546,14 @@ export interface SequenceStatsResponse {
 	emails_pending: number
 }
 
+export interface SetTranslationRequest {
+	subject?: string
+	html_body?: string
+	plain_text?: string
+}
+export interface SetTranslationRequestParams {
+}
+
 export interface SetupStatusResponse {
 	setup_required: boolean // True if initial setup needed
 	has_admin: boolean // Has at least one admin user
@@ -2570,6 +2594,7 @@ export interface SubscribeRequest {
 	email: string
 	name?: string
 	custom_fields?: { [key: string]: string }
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 export interface SubscribeRequestParams {
 }
@@ -2594,6 +2619,7 @@ export interface SubscriberDetailResponse {
 	gdpr_consent: boolean
 	gdpr_consent_at?: string
 	blocked_at?: string
+	language: string
 	emails_sent: number
 	emails_opened: number
 	emails_clicked: number
@@ -2618,6 +2644,7 @@ export interface SubscriberInfo {
 	blocked_at?: string
 	validation_status?: string
 	validation_sub_status?: string
+	language: string
 }
 
 export interface SuppressedEmailInfo {
@@ -2707,6 +2734,21 @@ export interface TransactionalStatsResponse {
 	failed: number
 }
 
+export interface TranslationInfo {
+	language: string
+	subject: string
+	html_body: string
+	plain_text: string
+	source_version: string
+	stale: boolean
+	updated_at: string
+}
+
+export interface TranslationRequest {
+}
+export interface TranslationRequestParams {
+}
+
 export interface UnenrollSequenceRequest {
 	email: string
 	sequence_slug?: string // If not provided, unenroll from all
@@ -2743,7 +2785,8 @@ export interface UpdateContactRequest {
 	name?: string
 	phone?: string
 	company?: string
-	custom_fields?: { [key: string]: string }
+	custom_fields?: { [key: string]: string } // Saved on each list the contact is on that defines the field
+	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
 }
 export interface UpdateContactRequestParams {
 }

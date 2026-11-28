@@ -53,6 +53,11 @@ func (l *GetContactLogic) GetContact(req *types.GetContactRequest) (resp *types.
 		return nil, err
 	}
 
+	fields, err := l.svcCtx.DB.ContactFields(l.ctx, contact.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	// Get contact tags
 	tags, _ := l.svcCtx.DB.GetContactTags(l.ctx, sql.NullString{String: contact.ID, Valid: true})
 	var tagList []string
@@ -80,6 +85,8 @@ func (l *GetContactLogic) GetContact(req *types.GetContactRequest) (resp *types.
 		EmailVerified: contact.EmailVerified == 1,
 		Tags:          tagList,
 		Lists:         []string{},
+		CustomFields:  fields,
+		Language:      contact.Language,
 		Source:        contact.Source.String,
 		CreatedAt:     contact.CreatedAt.String,
 		UpdatedAt:     contact.UpdatedAt.String,

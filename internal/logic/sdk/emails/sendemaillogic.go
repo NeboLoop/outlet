@@ -120,9 +120,21 @@ func Send(ctx context.Context, svcCtx *svc.ServiceContext, org db.Organization, 
 			return fail("Template '" + req.TemplateSlug + "' is inactive")
 		}
 		templateID = template.ID
-		subject = template.Subject
-		htmlBody = template.HtmlBody
-		plainText = template.PlainText.String
+		// The recipient's translation of the template, else the master:
+		// the language the send names, else the recipient contact's.
+		lang, err := email.NormalizeLanguage(req.Language)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if lang == "" {
+			if c, err := svcCtx.DB.GetContactByOrgAndEmail(ctx, db.GetContactByOrgAndEmailParams{OrgID: sql.NullString{String: org.ID, Valid: true}, Email: req.To}); err == nil {
+				lang = c.Language
+			}
+		}
+		content := email.Localize(ctx, svcCtx.DB, email.TransactionalTranslation, template.ID, req.To, lang, email.TransactionalContent(template))
+		subject = content.Subject
+		htmlBody = content.HTML
+		plainText = content.Text
 		tmplFromName, tmplFromEmail, tmplReplyTo = template.FromName.String, template.FromEmail.String, template.ReplyTo.String
 
 		// The template's design wraps its content through ApplyDesign, as

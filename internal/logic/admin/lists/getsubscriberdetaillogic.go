@@ -125,6 +125,7 @@ func (l *GetSubscriberDetailLogic) GetSubscriberDetail(req *types.GetSubscriberD
 		Email:               detail.Email,
 		Name:                detail.Name,
 		EmailVerified:       detail.EmailVerified == 1,
+		Language:            detail.Language,
 		CustomFields:        customFields,
 		CampaignActivity:    campaignActivity,
 		SequenceEnrollments: sequenceEnrollments,

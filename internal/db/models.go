@@ -141,6 +141,7 @@ type Contact struct {
 	Status              sql.NullString `json:"status"`
 	GdprConsent         sql.NullInt64  `json:"gdpr_consent"`
 	GdprConsentAt       sql.NullString `json:"gdpr_consent_at"`
+	Language            string         `json:"language"`
 	ValidationStatus    sql.NullString `json:"validation_status"`
 	ValidationSubStatus sql.NullString `json:"validation_sub_status"`
 	ValidatedAt         sql.NullString `json:"validated_at"`
@@ -158,6 +159,7 @@ type ContactSequenceState struct {
 	PausedAt        sql.NullString `json:"paused_at"`
 	MailboxID       sql.NullString `json:"mailbox_id"`
 	StoppedReason   string         `json:"stopped_reason"`
+	Variables       string         `json:"variables"`
 }
 
 type ContactTag struct {
@@ -417,6 +419,17 @@ type EmailTemplate struct {
 	IsActive        sql.NullInt64  `json:"is_active"`
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
 	CreatedAt       sql.NullString `json:"created_at"`
+}
+
+type EmailTemplateTranslation struct {
+	TemplateID    string `json:"template_id"`
+	Language      string `json:"language"`
+	Subject       string `json:"subject"`
+	HtmlBody      string `json:"html_body"`
+	PlainText     string `json:"plain_text"`
+	SourceVersion string `json:"source_version"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 type EmailValidation struct {
@@ -847,6 +860,17 @@ type TransactionalEmail struct {
 	IsActive    sql.NullInt64  `json:"is_active"`
 	CreatedAt   sql.NullString `json:"created_at"`
 	UpdatedAt   sql.NullString `json:"updated_at"`
+}
+
+type TransactionalEmailTranslation struct {
+	TemplateID    string `json:"template_id"`
+	Language      string `json:"language"`
+	Subject       string `json:"subject"`
+	HtmlBody      string `json:"html_body"`
+	PlainText     string `json:"plain_text"`
+	SourceVersion string `json:"source_version"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 type TransactionalSend struct {

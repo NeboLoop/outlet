@@ -508,8 +508,11 @@ func (h *Handler) HandleWebView(w http.ResponseWriter, r *http.Request) {
 		// Try email queue (sequences)
 		queueRecord, err := h.svcCtx.DB.GetEmailQueueByTrackingToken(r.Context(), sql.NullString{String: token, Valid: true})
 		if err == nil {
-			subject = queueRecord.Subject.String
-			htmlBody = queueRecord.HtmlBody.String
+			// The step in the language the contact got it in.
+			content := email.Localize(r.Context(), h.svcCtx.DB, email.StepTranslation, queueRecord.TemplateID.String, queueRecord.Email, queueRecord.Language,
+				email.Content{Subject: queueRecord.Subject.String, HTML: queueRecord.HtmlBody.String})
+			subject = content.Subject
+			htmlBody = content.HTML
 			orgName = queueRecord.OrgName.String
 		} else {
 			// Try transactional sends

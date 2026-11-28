@@ -164,6 +164,7 @@ type Querier interface {
 	// Campaign Sends
 	CreateCampaignSend(ctx context.Context, arg CreateCampaignSendParams) (CampaignSend, error)
 	CreateContact(ctx context.Context, arg CreateContactParams) (Contact, error)
+	// variables is the enrollment's merge-tag values as a JSON object; '' is none.
 	CreateContactSequenceState(ctx context.Context, arg CreateContactSequenceStateParams) (ContactSequenceState, error)
 	CreateCustomField(ctx context.Context, arg CreateCustomFieldParams) (CustomField, error)
 	// Custom Field Values
@@ -294,9 +295,11 @@ type Querier interface {
 	DeleteSendingPathway(ctx context.Context, arg DeleteSendingPathwayParams) (int64, error)
 	DeleteSequence(ctx context.Context, id string) error
 	DeleteSignInCode(ctx context.Context, id string) (int64, error)
+	DeleteStepTranslation(ctx context.Context, arg DeleteStepTranslationParams) (int64, error)
 	DeleteSuppressionByID(ctx context.Context, arg DeleteSuppressionByIDParams) error
 	DeleteTemplate(ctx context.Context, id string) error
 	DeleteTransactionalEmail(ctx context.Context, arg DeleteTransactionalEmailParams) error
+	DeleteTransactionalTranslation(ctx context.Context, arg DeleteTransactionalTranslationParams) (int64, error)
 	DeleteUnconfirmedContactsOlderThan(ctx context.Context, arg DeleteUnconfirmedContactsOlderThanParams) (int64, error)
 	// The last active super admin is never deleted: with none left, nobody runs
 	// the platform and the first-run setup would open to anyone.
@@ -609,6 +612,8 @@ type Querier interface {
 	ListConnectionDomains(ctx context.Context, connectionID sql.NullString) ([]DomainIdentity, error)
 	ListConnectionMailboxes(ctx context.Context, connectionID sql.NullString) ([]Mailbox, error)
 	ListContactSequenceStatesWithDetails(ctx context.Context, arg ListContactSequenceStatesWithDetailsParams) ([]ListContactSequenceStatesWithDetailsRow, error)
+	// Every list subscription of a contact, whatever its status.
+	ListContactSubscriptions(ctx context.Context, contactID string) ([]ListContactSubscriptionsRow, error)
 	ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error)
 	ListContactsByOrg(ctx context.Context, arg ListContactsByOrgParams) ([]Contact, error)
 	ListCustomFieldValuesBySubscriber(ctx context.Context, subscriberID string) ([]ListCustomFieldValuesBySubscriberRow, error)
@@ -685,6 +690,7 @@ type Querier interface {
 	ListSequenceSteps(ctx context.Context, sequenceID sql.NullString) ([]EmailTemplate, error)
 	ListSequencesByList(ctx context.Context, listID sql.NullInt64) ([]ListSequencesByListRow, error)
 	ListSequencesByOrg(ctx context.Context, orgID sql.NullString) ([]ListSequencesByOrgRow, error)
+	ListStepTranslations(ctx context.Context, templateID string) ([]EmailTemplateTranslation, error)
 	// Rows left in sending by a crash. Nobody knows whether they went, so they
 	// are marked failed and never sent again.
 	ListStuckOutreach(ctx context.Context, claimedAt sql.NullString) ([]EmailQueue, error)
@@ -693,6 +699,7 @@ type Querier interface {
 	ListTransactionalEmails(ctx context.Context, orgID string) ([]TransactionalEmail, error)
 	ListTransactionalSends(ctx context.Context, arg ListTransactionalSendsParams) ([]TransactionalSend, error)
 	ListTransactionalSendsByOrg(ctx context.Context, arg ListTransactionalSendsByOrgParams) ([]ListTransactionalSendsByOrgRow, error)
+	ListTransactionalTranslations(ctx context.Context, templateID string) ([]TransactionalEmailTranslation, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	ListValidationJobs(ctx context.Context, arg ListValidationJobsParams) ([]ValidationJob, error)
 	ListValidationResults(ctx context.Context, arg ListValidationResultsParams) ([]EmailValidation, error)
@@ -798,6 +805,8 @@ type Querier interface {
 	// campaign can also be sent now.
 	ScheduleCampaign(ctx context.Context, arg ScheduleCampaignParams) (EmailCampaign, error)
 	SetCampaignRecipientsCount(ctx context.Context, arg SetCampaignRecipientsCountParams) error
+	// language is a normalized BCP 47 tag (email.NormalizeLanguage), '' unknown.
+	SetContactLanguage(ctx context.Context, arg SetContactLanguageParams) error
 	SetContactVerificationToken(ctx context.Context, arg SetContactVerificationTokenParams) error
 	SetDomainConnection(ctx context.Context, arg SetDomainConnectionParams) (int64, error)
 	// Moves a domain to another of the brand's pathways; an outreach domain's
@@ -925,6 +934,11 @@ type Querier interface {
 	// MCP Sessions (for persisting org selection across server restarts)
 	UpsertMCPSession(ctx context.Context, arg UpsertMCPSessionParams) error
 	UpsertPlatformSetting(ctx context.Context, arg UpsertPlatformSettingParams) (PlatformSetting, error)
+	// Translations of sequence steps (email_template_translations) and of
+	// transactional emails (transactional_email_translations). email.SetTranslation
+	// and the other translation functions are the one way to use them.
+	UpsertStepTranslation(ctx context.Context, arg UpsertStepTranslationParams) (EmailTemplateTranslation, error)
+	UpsertTransactionalTranslation(ctx context.Context, arg UpsertTransactionalTranslationParams) (TransactionalEmailTranslation, error)
 	UpsertValidationCache(ctx context.Context, arg UpsertValidationCacheParams) error
 	// Spends a quote once: only an unused, unexpired one.
 	UseMailboxServiceQuote(ctx context.Context, arg UseMailboxServiceQuoteParams) (int64, error)

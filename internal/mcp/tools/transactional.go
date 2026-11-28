@@ -10,28 +10,33 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/mcp/mcpctx"
+	"github.com/outlet-sh/outlet/internal/services/email"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // transactionalActions defines valid actions for the transactional tool.
-var transactionalActions = []string{"create", "list", "get", "update", "delete", "stats"}
+var transactionalActions = []string{"create", "list", "get", "update", "delete", "stats",
+	"set_translation", "list_translations", "get_translation", "delete_translation"}
 
 // TransactionalInput defines input for the transactional tool.
 type TransactionalInput struct {
-	Action string `json:"action" jsonschema:"required,Action to perform: create, list, get, update, delete, stats"`
+	Action string `json:"action" jsonschema:"required,Action to perform: create, list, get, update, delete, stats, set_translation, list_translations, get_translation, delete_translation"`
 
 	// Common
-	ID string `json:"id,omitempty" jsonschema:"Template ID (for get, update, delete, stats)"`
+	ID string `json:"id,omitempty" jsonschema:"Template ID (for get, update, delete, stats and the translation actions)"`
+
+	// Translations
+	Language string `json:"language,omitempty" jsonschema:"The translation's language, a BCP 47 tag such as es, fr or pt-BR (set_translation, get_translation, delete_translation)"`
 
 	// Create/Update fields
 	Name        string `json:"name,omitempty" jsonschema:"Template name (create, update)"`
 	Slug        string `json:"slug,omitempty" jsonschema:"URL-friendly slug (create, update)"`
 	Description string `json:"description,omitempty" jsonschema:"Template description (create, update)"`
-	Subject     string `json:"subject,omitempty" jsonschema:"Email subject line (create, update)"`
-	HTMLBody    string `json:"html_body,omitempty" jsonschema:"HTML content of the email (create, update)"`
-	PlainText   string `json:"plain_text,omitempty" jsonschema:"Plain text version (create, update)"`
+	Subject     string `json:"subject,omitempty" jsonschema:"Email subject line (create, update, set_translation)"`
+	HTMLBody    string `json:"html_body,omitempty" jsonschema:"HTML content of the email (create, update, set_translation)"`
+	PlainText   string `json:"plain_text,omitempty" jsonschema:"Plain text version (create, update, set_translation)"`
 	FromName    string `json:"from_name,omitempty" jsonschema:"Sender name override (create, update)"`
 	FromEmail   string `json:"from_email,omitempty" jsonschema:"Sender email override (create, update)"`
 	ReplyTo     string `json:"reply_to,omitempty" jsonschema:"Reply-to address (create, update)"`
@@ -58,6 +63,12 @@ Actions and Required Fields:
 - update: Update a transactional email template (requires: id)
 - delete: Delete a transactional email template (requires: id)
 - stats: Get send statistics for a template (requires: id)
+- set_translation: Save the template's translation in a language, replacing the one there (requires: id, language, subject, html_body; optional: plain_text)
+- list_translations: List the template's translations, each with stale: true when the original changed after it was made (requires: id)
+- get_translation: Get one translation (requires: id, language)
+- delete_translation: Delete one translation (requires: id, language)
+
+Translations: a send with template_slug goes in the recipient contact's language (or the send's language field): that translation (pt-BR, else pt), else the template itself. A missing translation never stops a send; a stale one still sends until it is replaced. get lists the translations with their stale flag.
 
 Examples:
   transactional(action: list)
@@ -65,7 +76,9 @@ Examples:
   transactional(action: get, id: "uuid")
   transactional(action: stats, id: "uuid")
   transactional(action: update, id: "uuid", subject: "New Subject")
-  transactional(action: delete, id: "uuid")`,
+  transactional(action: delete, id: "uuid")
+  transactional(action: set_translation, id: "uuid", language: "es", subject: "Tu recibo", html_body: "<p>Gracias</p>")
+  transactional(action: list_translations, id: "uuid")`,
 	}, transactionalHandler(toolCtx))
 }
 
@@ -91,6 +104,8 @@ func transactionalHandler(toolCtx *mcpctx.ToolContext) func(ctx context.Context,
 			return handleTransactionalDelete(ctx, toolCtx, input)
 		case "stats":
 			return handleTransactionalStats(ctx, toolCtx, input)
+		case "set_translation", "list_translations", "get_translation", "delete_translation":
+			return handleTransactionalTranslation(ctx, toolCtx, input)
 		}
 		return nil, nil, nil // unreachable
 	}
@@ -139,6 +154,9 @@ type TransactionalGetOutput struct {
 	FromEmail   string `json:"from_email,omitempty"`
 	ReplyTo     string `json:"reply_to,omitempty"`
 	Active      bool   `json:"active"`
+
+	MasterVersion string               `json:"master_version"`
+	Translations  []TranslationSummary `json:"translations"`
 }
 
 // TransactionalUpdateOutput defines output for update.
@@ -280,7 +298,30 @@ func handleTransactionalGet(ctx context.Context, toolCtx *mcpctx.ToolContext, in
 		FromEmail:   template.FromEmail.String,
 		ReplyTo:     template.ReplyTo.String,
 		Active:      int64ToBool(template.IsActive),
+
+		MasterVersion: email.TransactionalContent(template).Version(),
+		Translations:  translationSummaries(ctx, toolCtx, email.TransactionalTranslation, template.ID, email.TransactionalContent(template)),
 	}, nil
+}
+
+// handleTransactionalTranslation runs a translation action on a
+// transactional email of the brand.
+func handleTransactionalTranslation(ctx context.Context, toolCtx *mcpctx.ToolContext, input TransactionalInput) (*mcp.CallToolResult, any, error) {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(input.ID) == "" {
+		return nil, nil, mcpctx.NewValidationError("id is required: the transactional email the translation is of", "id")
+	}
+	template, err := toolCtx.DB().GetTransactionalEmail(ctx, db.GetTransactionalEmailParams{ID: input.ID, OrgID: toolCtx.BrandID(ctx)})
+	if err != nil {
+		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("transactional email %s not found", input.ID))
+	}
+	action, _, _ := strings.Cut(input.Action, "_")
+	out, err := translationAction(ctx, toolCtx, email.TransactionalTranslation, action, template.ID, email.TransactionalContent(template), email.Translation{
+		Language: input.Language, Subject: input.Subject, HTMLBody: input.HTMLBody, PlainText: input.PlainText,
+	})
+	return nil, out, err
 }
 
 func handleTransactionalUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input TransactionalInput) (*mcp.CallToolResult, any, error) {

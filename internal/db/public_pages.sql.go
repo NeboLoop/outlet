@@ -101,7 +101,7 @@ func (q *Queries) GetCampaignSendByTrackingToken(ctx context.Context, token sql.
 }
 
 const getContactByEmailForPublicPage = `-- name: GetContactByEmailForPublicPage :one
-SELECT c.id, c.org_id, c.name, c.email, c.source, c.created_at, c.updated_at, c.email_verified, c.verification_token, c.verification_sent_at, c.verified_at, c.unsubscribed_at, c.blocked_at, c.status, c.gdpr_consent, c.gdpr_consent_at, c.validation_status, c.validation_sub_status, c.validated_at, ls.status as subscription_status, ls.list_id
+SELECT c.id, c.org_id, c.name, c.email, c.source, c.created_at, c.updated_at, c.email_verified, c.verification_token, c.verification_sent_at, c.verified_at, c.unsubscribed_at, c.blocked_at, c.status, c.gdpr_consent, c.gdpr_consent_at, c.language, c.validation_status, c.validation_sub_status, c.validated_at, ls.status as subscription_status, ls.list_id
 FROM contacts c
 LEFT JOIN list_subscribers ls ON ls.contact_id = c.id AND ls.list_id = ?1
 WHERE c.email = ?2 AND c.org_id = ?3
@@ -131,6 +131,7 @@ type GetContactByEmailForPublicPageRow struct {
 	Status              sql.NullString `json:"status"`
 	GdprConsent         sql.NullInt64  `json:"gdpr_consent"`
 	GdprConsentAt       sql.NullString `json:"gdpr_consent_at"`
+	Language            string         `json:"language"`
 	ValidationStatus    sql.NullString `json:"validation_status"`
 	ValidationSubStatus sql.NullString `json:"validation_sub_status"`
 	ValidatedAt         sql.NullString `json:"validated_at"`
@@ -158,6 +159,7 @@ func (q *Queries) GetContactByEmailForPublicPage(ctx context.Context, arg GetCon
 		&i.Status,
 		&i.GdprConsent,
 		&i.GdprConsentAt,
+		&i.Language,
 		&i.ValidationStatus,
 		&i.ValidationSubStatus,
 		&i.ValidatedAt,
@@ -176,6 +178,7 @@ SELECT
     eq.status,
     c.email,
     c.name,
+    c.language,
     et.subject,
     et.html_body,
     et.template_type,
@@ -201,6 +204,7 @@ type GetEmailQueueByTrackingTokenRow struct {
 	Status                 sql.NullString `json:"status"`
 	Email                  string         `json:"email"`
 	Name                   string         `json:"name"`
+	Language               string         `json:"language"`
 	Subject                sql.NullString `json:"subject"`
 	HtmlBody               sql.NullString `json:"html_body"`
 	TemplateType           sql.NullString `json:"template_type"`
@@ -221,6 +225,7 @@ func (q *Queries) GetEmailQueueByTrackingToken(ctx context.Context, token sql.Nu
 		&i.Status,
 		&i.Email,
 		&i.Name,
+		&i.Language,
 		&i.Subject,
 		&i.HtmlBody,
 		&i.TemplateType,

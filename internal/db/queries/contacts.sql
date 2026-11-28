@@ -1,9 +1,9 @@
 -- name: CreateContact :one
 INSERT INTO contacts (
-    id, org_id, name, email, source, status, created_at, updated_at
+    id, org_id, name, email, source, status, language, created_at, updated_at
 ) VALUES (
     sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(name), sqlc.arg(email),
-    sqlc.arg(source), COALESCE(sqlc.arg(status), 'new'),
+    sqlc.arg(source), COALESCE(sqlc.arg(status), 'new'), sqlc.arg(language),
     datetime('now'), datetime('now')
 ) RETURNING *;
 
@@ -108,6 +108,12 @@ UPDATE contacts
 SET gdpr_consent = sqlc.arg(consent),
     gdpr_consent_at = CASE WHEN sqlc.arg(consent) = 1 THEN datetime('now') ELSE NULL END,
     updated_at = datetime('now')
+WHERE id = sqlc.arg(id);
+
+-- name: SetContactLanguage :exec
+-- language is a normalized BCP 47 tag (email.NormalizeLanguage), '' unknown.
+UPDATE contacts
+SET language = sqlc.arg(language), updated_at = datetime('now')
 WHERE id = sqlc.arg(id);
 
 -- name: UpdateContactName :exec

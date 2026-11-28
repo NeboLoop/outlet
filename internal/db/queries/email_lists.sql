@@ -85,8 +85,12 @@ WHERE list_id = sqlc.arg(list_id) AND contact_id = sqlc.arg(contact_id);
 SELECT * FROM list_subscribers
 WHERE list_id = sqlc.arg(list_id) AND contact_id = sqlc.arg(contact_id);
 
+-- name: ListContactSubscriptions :many
+-- Every list subscription of a contact, whatever its status.
+SELECT id, list_id FROM list_subscribers WHERE contact_id = sqlc.arg(contact_id);
+
 -- name: ListListSubscribers :many
-SELECT ls.*, c.email, c.name, c.validation_status, c.validation_sub_status
+SELECT ls.*, c.email, c.name, c.validation_status, c.validation_sub_status, c.language
 FROM list_subscribers ls
 JOIN contacts c ON c.id = ls.contact_id
 WHERE ls.list_id = sqlc.arg(list_id)
@@ -177,6 +181,7 @@ SELECT
     c.gdpr_consent,
     c.gdpr_consent_at,
     c.blocked_at,
+    c.language,
     -- Email stats: count from campaign_sends for this contact
     COALESCE((SELECT COUNT(*) FROM campaign_sends cs WHERE cs.contact_id = c.id), 0) as emails_sent,
     COALESCE((SELECT COUNT(*) FROM campaign_sends cs WHERE cs.contact_id = c.id AND cs.opened_at IS NOT NULL), 0) as emails_opened,

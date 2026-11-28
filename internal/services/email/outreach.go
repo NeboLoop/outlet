@@ -96,10 +96,7 @@ func (s *SequenceService) WriteOutreachStep(ctx context.Context, seq db.EmailSeq
 	if err != nil {
 		return OutreachStep{}, err
 	}
-	fields := map[string]string{}
-	if seq.ListID.Valid {
-		fields = s.GetCustomFieldsForContact(ctx, contact.ID, seq.ListID.Int64)
-	}
+	fields := s.mergeFields(ctx, contact.ID, seq.ID, seq.ListID)
 	fields["sender_name"] = mb.FromName
 	if f := strings.Fields(mb.FromName); len(f) > 0 {
 		fields["sender_first"] = f[0]
@@ -239,7 +236,8 @@ func (s *SequenceService) queueOutreach(ctx context.Context, seq db.EmailSequenc
 	if err != nil {
 		return err
 	}
-	tmpl := OutreachTemplate{Subject: step.Subject, Body: step.PlainText.String, DelayHours: step.DelayHours}
+	content := Localize(ctx, s.db, StepTranslation, step.ID, contact.Email, contact.Language, Content{Subject: step.Subject, HTML: step.HtmlBody, Text: step.PlainText.String})
+	tmpl := OutreachTemplate{Subject: content.Subject, Body: content.Text, DelayHours: step.DelayHours}
 	w, err := s.WriteOutreachStep(ctx, seq, tmpl, contact, mb, position, s.now().UTC(), rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)))
 	if errors.Is(err, ErrMissingData) {
 		_ = s.db.StopSequenceState(ctx, db.StopSequenceStateParams{StoppedReason: err.Error(), ID: state.ID})

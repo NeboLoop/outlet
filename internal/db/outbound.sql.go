@@ -926,7 +926,7 @@ func (q *Queries) GetSequenceOptions(ctx context.Context, id string) (EmailSeque
 }
 
 const getSequenceStateFull = `-- name: GetSequenceStateFull :one
-SELECT id, contact_id, sequence_id, current_position, is_active, started_at, completed_at, unsubscribed_at, paused_at, mailbox_id, stopped_reason FROM contact_sequence_state WHERE contact_id = ? AND sequence_id = ?
+SELECT id, contact_id, sequence_id, current_position, is_active, started_at, completed_at, unsubscribed_at, paused_at, mailbox_id, stopped_reason, variables FROM contact_sequence_state WHERE contact_id = ? AND sequence_id = ?
 `
 
 type GetSequenceStateFullParams struct {
@@ -949,6 +949,7 @@ func (q *Queries) GetSequenceStateFull(ctx context.Context, arg GetSequenceState
 		&i.PausedAt,
 		&i.MailboxID,
 		&i.StoppedReason,
+		&i.Variables,
 	)
 	return i, err
 }
@@ -1061,7 +1062,7 @@ func (q *Queries) ListActiveOutreachCampaignsFor(ctx context.Context, arg ListAc
 }
 
 const listActiveOutreachStatesForContact = `-- name: ListActiveOutreachStatesForContact :many
-SELECT css.id, css.contact_id, css.sequence_id, css.current_position, css.is_active, css.started_at, css.completed_at, css.unsubscribed_at, css.paused_at, css.mailbox_id, css.stopped_reason FROM contact_sequence_state css
+SELECT css.id, css.contact_id, css.sequence_id, css.current_position, css.is_active, css.started_at, css.completed_at, css.unsubscribed_at, css.paused_at, css.mailbox_id, css.stopped_reason, css.variables FROM contact_sequence_state css
 JOIN email_sequences es ON es.id = css.sequence_id AND es.sequence_type = 'outreach'
 WHERE css.contact_id = ? AND css.is_active = 1
 `
@@ -1087,6 +1088,7 @@ func (q *Queries) ListActiveOutreachStatesForContact(ctx context.Context, contac
 			&i.PausedAt,
 			&i.MailboxID,
 			&i.StoppedReason,
+			&i.Variables,
 		); err != nil {
 			return nil, err
 		}
