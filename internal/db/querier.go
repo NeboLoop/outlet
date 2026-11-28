@@ -615,6 +615,9 @@ type Querier interface {
 	ListCampaignsByStatus(ctx context.Context, arg ListCampaignsByStatusParams) ([]EmailCampaign, error)
 	ListConnectionDomains(ctx context.Context, connectionID sql.NullString) ([]DomainIdentity, error)
 	ListConnectionMailboxes(ctx context.Context, connectionID sql.NullString) ([]Mailbox, error)
+	// The slugs of the lists a contact is actively subscribed to: not
+	// unsubscribed, not waiting on a confirmation.
+	ListContactActiveListSlugs(ctx context.Context, contactID string) ([]string, error)
 	ListContactSequenceStatesWithDetails(ctx context.Context, arg ListContactSequenceStatesWithDetailsParams) ([]ListContactSequenceStatesWithDetailsRow, error)
 	// Every list subscription of a contact, whatever its status.
 	ListContactSubscriptions(ctx context.Context, contactID string) ([]ListContactSubscriptionsRow, error)

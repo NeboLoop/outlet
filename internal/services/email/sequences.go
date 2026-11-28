@@ -302,6 +302,43 @@ func (s *SequenceService) StartSequence(ctx context.Context, contactID string, l
 	return errors.Join(errs...)
 }
 
+// NotSubscribed is StartRefusal's reason for a contact without an active
+// subscription to the sequence's list.
+const NotSubscribed = "the contact is not subscribed to the sequence's list"
+
+// StartRefusal says why a contact may not start a sequence, "" when it may.
+// It is the one check of who starts a sequence, and every start goes through
+// it: StartSequenceByID (a list's signup autoresponders, entry rules on a
+// list, a tag or a finished sequence, outbound campaigns) and the hand
+// enrollment (sdksequences.Enroll: the SDK, admin and MCP routes).
+//
+// A contact holding one of the sequence's exit tags is done with it. A
+// sequence that is not an outreach sequence mails only the people who joined
+// its list: the contact must hold an active subscription to it (not
+// unsubscribed, not waiting on a double opt-in confirmation), so a tag, a
+// rule or a hand enrollment never mails someone who never subscribed. A
+// sequence on no list has no list to check. Outreach sequences mail
+// prospects and keep their own rules (queueOutreach and its gate).
+func StartRefusal(ctx context.Context, store *db.Store, contactID, sequenceType string, listID sql.NullInt64, exitTags string) (string, error) {
+	if tag := HeldExitTag(ctx, store, contactID, exitTags); tag != "" {
+		return fmt.Sprintf("the contact has the tag %q, which ends this sequence", tag), nil
+	}
+	if sequenceType == "outreach" || !listID.Valid {
+		return "", nil
+	}
+	sub, err := store.GetListSubscriber(ctx, db.GetListSubscriberParams{ListID: listID.Int64, ContactID: contactID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return NotSubscribed, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("subscription to list %d: %w", listID.Int64, err)
+	}
+	if sub.Status.String != "active" {
+		return NotSubscribed, nil
+	}
+	return "", nil
+}
+
 // StartSequenceByID initiates an email sequence for a contact by sequence ID directly
 func (s *SequenceService) StartSequenceByID(ctx context.Context, contactID string, sequenceID string) error {
 	// Get the sequence
@@ -327,9 +364,11 @@ func (s *SequenceService) StartSequenceByID(ctx context.Context, contactID strin
 		logx.Infof("Contact %s already in sequence %s", contactID, sequence.Slug)
 		return nil
 	}
-	// A contact with one of its exit tags is done with it before it starts.
-	if tag := HeldExitTag(ctx, s.db, contactID, sequence.ExitTags); tag != "" {
-		logx.Infof("Contact %s not started on sequence %s: they have its exit tag %q", contactID, sequence.Slug, tag)
+	// Who may start it: StartRefusal, the check every start goes through.
+	if reason, err := StartRefusal(ctx, s.db, contactID, sequence.SequenceType.String, sequence.ListID, sequence.ExitTags); err != nil {
+		return fmt.Errorf("sequence %s not started: %w", sequence.Slug, err)
+	} else if reason != "" {
+		logx.Infof("Contact %s not started on sequence %s: %s", contactID, sequence.Slug, reason)
 		return nil
 	}
 

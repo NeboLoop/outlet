@@ -28,6 +28,9 @@ func TestOptInSequencesNeverStartFromAnOutreachList(t *testing.T) {
 			('r1', 'org-a', 'by-rule', 1, 'S', 'B'),
 			('n1', 'org-a', 'on-news', 1, 'S', 'B')`,
 		`INSERT INTO sequence_entry_rules (id, sequence_id, trigger_type, source_id) VALUES ('rule', 'by-rule', 'list_join', '2')`,
+		// Ana's subscription to News is active, as it is when the store
+		// runs SubscriptionActivated.
+		`INSERT INTO list_subscribers (id, list_id, contact_id, status) VALUES ('ana-news', 1, 'ana', 'active')`,
 	} {
 		if _, err := conn.Exec(q); err != nil {
 			t.Fatal(q, err)

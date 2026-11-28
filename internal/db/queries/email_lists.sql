@@ -89,6 +89,14 @@ WHERE list_id = sqlc.arg(list_id) AND contact_id = sqlc.arg(contact_id);
 -- Every list subscription of a contact, whatever its status.
 SELECT id, list_id FROM list_subscribers WHERE contact_id = sqlc.arg(contact_id);
 
+-- name: ListContactActiveListSlugs :many
+-- The slugs of the lists a contact is actively subscribed to: not
+-- unsubscribed, not waiting on a confirmation.
+SELECT el.slug FROM list_subscribers ls
+JOIN email_lists el ON el.id = ls.list_id
+WHERE ls.contact_id = sqlc.arg(contact_id) AND ls.status = 'active'
+ORDER BY el.slug;
+
 -- name: ListListSubscribers :many
 SELECT ls.*, c.email, c.name, c.validation_status, c.validation_sub_status, c.language
 FROM list_subscribers ls
