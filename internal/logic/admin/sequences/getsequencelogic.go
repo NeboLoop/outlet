@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/outlet-sh/outlet/internal/access"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -133,6 +134,7 @@ func (l *GetSequenceLogic) GetSequence(req *types.GetSequenceRequest) (resp *typ
 			OnCompletionSequenceId:   onCompletionSequenceId,
 			OnCompletionSequenceName: onCompletionSequenceName,
 			EntryRules:               entryRules,
+			ExitTags:                 email.ExitTags(sequence.ExitTags),
 			CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 		},
 		Templates: templateInfos,

@@ -127,6 +127,12 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		l.Errorf("Failed to update sequence %s: %v", req.Id, err)
 		return nil, err
 	}
+	exitTags := email.ExitTags(sequence.ExitTags)
+	if req.ExitTags != nil {
+		if exitTags, err = email.SetExitTags(l.ctx, l.svcCtx.DB, sequence.ID, *req.ExitTags); err != nil {
+			return nil, err
+		}
+	}
 
 	var listIDStr string
 	var listSlug, listName string
@@ -179,6 +185,7 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		SendTimezone:             respSendTimezone,
 		OnCompletionSequenceId:   respOnCompletionSequenceId,
 		OnCompletionSequenceName: respOnCompletionSequenceName,
+		ExitTags:                 exitTags,
 		CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 	}, nil
 }

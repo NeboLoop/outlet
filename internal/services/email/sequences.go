@@ -254,9 +254,11 @@ func (s *SequenceService) SubscriptionActivated(ctx context.Context, contactID s
 	)
 }
 
-// TagAdded starts every sequence whose entry rule waits on this tag. The store
-// calls it whenever a contact is given a tag it didn't have.
+// TagAdded ends the contact's runs of the sequences that name this tag among
+// their exit tags, then starts every sequence whose entry rule waits on it.
+// The store calls it whenever a contact is given a tag it didn't have.
 func (s *SequenceService) TagAdded(ctx context.Context, contactID, tag string) {
+	s.exitOnTag(ctx, contactID, tag)
 	if err := s.runEntryRules(ctx, TriggerTagAdded, tag, contactID); err != nil {
 		logx.Errorf("Entry rules for tag %q on contact %s: %v", tag, contactID, err)
 	}
@@ -323,6 +325,11 @@ func (s *SequenceService) StartSequenceByID(ctx context.Context, contactID strin
 	if err == nil {
 		// Already in sequence
 		logx.Infof("Contact %s already in sequence %s", contactID, sequence.Slug)
+		return nil
+	}
+	// A contact with one of its exit tags is done with it before it starts.
+	if tag := HeldExitTag(ctx, s.db, contactID, sequence.ExitTags); tag != "" {
+		logx.Infof("Contact %s not started on sequence %s: they have its exit tag %q", contactID, sequence.Slug, tag)
 		return nil
 	}
 

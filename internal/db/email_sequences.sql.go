@@ -70,7 +70,7 @@ UPDATE email_queue
 SET status = 'cancelled'
 WHERE contact_id = ?1
   AND template_id IN (SELECT id FROM email_templates WHERE sequence_id = ?2)
-  AND status = 'pending'
+  AND status IN ('pending', 'draft')
 `
 
 type CancelPendingEmailsForContactSequenceParams struct {
@@ -78,6 +78,8 @@ type CancelPendingEmailsForContactSequenceParams struct {
 	SequenceID sql.NullString `json:"sequence_id"`
 }
 
+// Cancels what a contact's run of a sequence still has waiting: queued
+// emails, and outreach drafts not yet approved.
 func (q *Queries) CancelPendingEmailsForContactSequence(ctx context.Context, arg CancelPendingEmailsForContactSequenceParams) error {
 	_, err := q.db.ExecContext(ctx, cancelPendingEmailsForContactSequence, arg.ContactID, arg.SequenceID)
 	return err
@@ -232,7 +234,7 @@ func (q *Queries) CreateEmailClick(ctx context.Context, arg CreateEmailClickPara
 const createSequence = `-- name: CreateSequence :one
 INSERT INTO email_sequences (id, org_id, list_id, slug, name, trigger_event, is_active, sequence_type, send_hour, created_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 'lifecycle'), NULL, datetime('now'))
-RETURNING id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, authored_by
+RETURNING id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by
 `
 
 type CreateSequenceParams struct {
@@ -278,6 +280,7 @@ func (q *Queries) CreateSequence(ctx context.Context, arg CreateSequenceParams) 
 		&i.WindowEndHour,
 		&i.TrackOpens,
 		&i.TrackClicks,
+		&i.ExitTags,
 		&i.AuthoredBy,
 	)
 	return i, err
@@ -470,7 +473,7 @@ func (q *Queries) GetContactSequenceState(ctx context.Context, arg GetContactSeq
 const getContactSequenceStateWithDetails = `-- name: GetContactSequenceStateWithDetails :one
 SELECT
     css.id, css.contact_id, css.sequence_id, css.current_position,
-    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at,
+    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at, css.stopped_reason,
     es.slug as sequence_slug, es.name as sequence_name,
     (SELECT COUNT(*) FROM email_templates et WHERE et.sequence_id = css.sequence_id AND et.is_active = 1) as total_steps,
     (SELECT COUNT(*) FROM email_queue eq
@@ -482,10 +485,11 @@ SELECT
     (SELECT COUNT(*) FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.clicked_at IS NOT NULL) as emails_clicked,
-    (SELECT eq.scheduled_for FROM email_queue eq
+    -- '' when nothing is waiting (a finished or stopped run)
+    CAST(COALESCE((SELECT eq.scheduled_for FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.status = 'pending'
-     ORDER BY eq.scheduled_for LIMIT 1) as next_email_at
+     ORDER BY eq.scheduled_for LIMIT 1), '') AS TEXT) as next_email_at
 FROM contact_sequence_state css
 JOIN email_sequences es ON es.id = css.sequence_id
 WHERE css.contact_id = ?1 AND es.org_id = ?2 AND es.slug = ?3
@@ -507,6 +511,7 @@ type GetContactSequenceStateWithDetailsRow struct {
 	UnsubscribedAt  sql.NullString `json:"unsubscribed_at"`
 	IsActive        sql.NullInt64  `json:"is_active"`
 	PausedAt        sql.NullString `json:"paused_at"`
+	StoppedReason   string         `json:"stopped_reason"`
 	SequenceSlug    string         `json:"sequence_slug"`
 	SequenceName    string         `json:"sequence_name"`
 	TotalSteps      int64          `json:"total_steps"`
@@ -529,6 +534,7 @@ func (q *Queries) GetContactSequenceStateWithDetails(ctx context.Context, arg Ge
 		&i.UnsubscribedAt,
 		&i.IsActive,
 		&i.PausedAt,
+		&i.StoppedReason,
 		&i.SequenceSlug,
 		&i.SequenceName,
 		&i.TotalSteps,
@@ -880,7 +886,7 @@ func (q *Queries) GetPendingEmails(ctx context.Context, claimToken sql.NullStrin
 }
 
 const getSequenceByID = `-- name: GetSequenceByID :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
 FROM email_sequences
 WHERE id = ?1
 `
@@ -898,6 +904,7 @@ type GetSequenceByIDRow struct {
 	SequenceType           sql.NullString `json:"sequence_type"`
 	OnCompletionSequenceID sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt              sql.NullString `json:"created_at"`
+	ExitTags               string         `json:"exit_tags"`
 }
 
 func (q *Queries) GetSequenceByID(ctx context.Context, id string) (GetSequenceByIDRow, error) {
@@ -916,6 +923,7 @@ func (q *Queries) GetSequenceByID(ctx context.Context, id string) (GetSequenceBy
 		&i.SequenceType,
 		&i.OnCompletionSequenceID,
 		&i.CreatedAt,
+		&i.ExitTags,
 	)
 	return i, err
 }
@@ -1014,7 +1022,7 @@ func (q *Queries) GetSequenceByListAndTrigger(ctx context.Context, arg GetSequen
 
 const getSequenceByOrgAndSlug = `-- name: GetSequenceByOrgAndSlug :one
 
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
 FROM email_sequences
 WHERE org_id = ?1 AND slug = ?2
 `
@@ -1037,6 +1045,7 @@ type GetSequenceByOrgAndSlugRow struct {
 	SequenceType           sql.NullString `json:"sequence_type"`
 	OnCompletionSequenceID sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt              sql.NullString `json:"created_at"`
+	ExitTags               string         `json:"exit_tags"`
 }
 
 // SDK Sequence queries
@@ -1056,6 +1065,7 @@ func (q *Queries) GetSequenceByOrgAndSlug(ctx context.Context, arg GetSequenceBy
 		&i.SequenceType,
 		&i.OnCompletionSequenceID,
 		&i.CreatedAt,
+		&i.ExitTags,
 	)
 	return i, err
 }
@@ -1178,7 +1188,7 @@ func (q *Queries) ListActiveSequencesByListAndTrigger(ctx context.Context, arg L
 
 const listAllSequences = `-- name: ListAllSequences :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
-       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at,
+       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -1200,6 +1210,7 @@ type ListAllSequencesRow struct {
 	SequenceType             sql.NullString `json:"sequence_type"`
 	OnCompletionSequenceID   sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt                sql.NullString `json:"created_at"`
+	ExitTags                 string         `json:"exit_tags"`
 	ListName                 sql.NullString `json:"list_name"`
 	ListSlug                 sql.NullString `json:"list_slug"`
 	OnCompletionSequenceName sql.NullString `json:"on_completion_sequence_name"`
@@ -1227,6 +1238,7 @@ func (q *Queries) ListAllSequences(ctx context.Context) ([]ListAllSequencesRow, 
 			&i.SequenceType,
 			&i.OnCompletionSequenceID,
 			&i.CreatedAt,
+			&i.ExitTags,
 			&i.ListName,
 			&i.ListSlug,
 			&i.OnCompletionSequenceName,
@@ -1247,7 +1259,7 @@ func (q *Queries) ListAllSequences(ctx context.Context) ([]ListAllSequencesRow, 
 const listContactSequenceStatesWithDetails = `-- name: ListContactSequenceStatesWithDetails :many
 SELECT
     css.id, css.contact_id, css.sequence_id, css.current_position,
-    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at,
+    css.started_at, css.completed_at, css.unsubscribed_at, css.is_active, css.paused_at, css.stopped_reason,
     es.slug as sequence_slug, es.name as sequence_name,
     (SELECT COUNT(*) FROM email_templates et WHERE et.sequence_id = css.sequence_id AND et.is_active = 1) as total_steps,
     (SELECT COUNT(*) FROM email_queue eq
@@ -1259,10 +1271,11 @@ SELECT
     (SELECT COUNT(*) FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.clicked_at IS NOT NULL) as emails_clicked,
-    (SELECT eq.scheduled_for FROM email_queue eq
+    -- '' when nothing is waiting (a finished or stopped run)
+    CAST(COALESCE((SELECT eq.scheduled_for FROM email_queue eq
      JOIN email_templates et ON et.id = eq.template_id
      WHERE eq.contact_id = css.contact_id AND et.sequence_id = css.sequence_id AND eq.status = 'pending'
-     ORDER BY eq.scheduled_for LIMIT 1) as next_email_at
+     ORDER BY eq.scheduled_for LIMIT 1), '') AS TEXT) as next_email_at
 FROM contact_sequence_state css
 JOIN email_sequences es ON es.id = css.sequence_id
 WHERE css.contact_id = ?1 AND es.org_id = ?2
@@ -1283,6 +1296,7 @@ type ListContactSequenceStatesWithDetailsRow struct {
 	UnsubscribedAt  sql.NullString `json:"unsubscribed_at"`
 	IsActive        sql.NullInt64  `json:"is_active"`
 	PausedAt        sql.NullString `json:"paused_at"`
+	StoppedReason   string         `json:"stopped_reason"`
 	SequenceSlug    string         `json:"sequence_slug"`
 	SequenceName    string         `json:"sequence_name"`
 	TotalSteps      int64          `json:"total_steps"`
@@ -1311,6 +1325,7 @@ func (q *Queries) ListContactSequenceStatesWithDetails(ctx context.Context, arg 
 			&i.UnsubscribedAt,
 			&i.IsActive,
 			&i.PausedAt,
+			&i.StoppedReason,
 			&i.SequenceSlug,
 			&i.SequenceName,
 			&i.TotalSteps,
@@ -1398,6 +1413,51 @@ func (q *Queries) ListEmailQueueByOrg(ctx context.Context, arg ListEmailQueueByO
 	return items, nil
 }
 
+const listOpenSequenceStatesForContact = `-- name: ListOpenSequenceStatesForContact :many
+SELECT css.id, css.sequence_id, es.slug, es.exit_tags
+FROM contact_sequence_state css
+JOIN email_sequences es ON es.id = css.sequence_id
+WHERE css.contact_id = ?1
+  AND css.completed_at IS NULL AND css.unsubscribed_at IS NULL AND css.stopped_reason = ''
+`
+
+type ListOpenSequenceStatesForContactRow struct {
+	ID         string         `json:"id"`
+	SequenceID sql.NullString `json:"sequence_id"`
+	Slug       string         `json:"slug"`
+	ExitTags   string         `json:"exit_tags"`
+}
+
+// A contact's runs of sequences that haven't finished or stopped, paused ones
+// included, with each sequence's exit tags.
+func (q *Queries) ListOpenSequenceStatesForContact(ctx context.Context, contactID sql.NullString) ([]ListOpenSequenceStatesForContactRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenSequenceStatesForContact, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenSequenceStatesForContactRow
+	for rows.Next() {
+		var i ListOpenSequenceStatesForContactRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SequenceID,
+			&i.Slug,
+			&i.ExitTags,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSequencesByList = `-- name: ListSequencesByList :many
 SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at
 FROM email_sequences
@@ -1458,7 +1518,7 @@ func (q *Queries) ListSequencesByList(ctx context.Context, listID sql.NullInt64)
 
 const listSequencesByOrg = `-- name: ListSequencesByOrg :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
-       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at,
+       es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -1481,6 +1541,7 @@ type ListSequencesByOrgRow struct {
 	SequenceType             sql.NullString `json:"sequence_type"`
 	OnCompletionSequenceID   sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt                sql.NullString `json:"created_at"`
+	ExitTags                 string         `json:"exit_tags"`
 	ListName                 sql.NullString `json:"list_name"`
 	ListSlug                 sql.NullString `json:"list_slug"`
 	OnCompletionSequenceName sql.NullString `json:"on_completion_sequence_name"`
@@ -1508,6 +1569,7 @@ func (q *Queries) ListSequencesByOrg(ctx context.Context, orgID sql.NullString) 
 			&i.SequenceType,
 			&i.OnCompletionSequenceID,
 			&i.CreatedAt,
+			&i.ExitTags,
 			&i.ListName,
 			&i.ListSlug,
 			&i.OnCompletionSequenceName,
@@ -1771,6 +1833,21 @@ type ResumeContactSequenceParams struct {
 
 func (q *Queries) ResumeContactSequence(ctx context.Context, arg ResumeContactSequenceParams) error {
 	_, err := q.db.ExecContext(ctx, resumeContactSequence, arg.ContactID, arg.SequenceID)
+	return err
+}
+
+const setSequenceExitTags = `-- name: SetSequenceExitTags :exec
+UPDATE email_sequences SET exit_tags = ?1 WHERE id = ?2
+`
+
+type SetSequenceExitTagsParams struct {
+	ExitTags string `json:"exit_tags"`
+	ID       string `json:"id"`
+}
+
+// exit_tags is a JSON array of the tags that end a contact's run of it.
+func (q *Queries) SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error {
+	_, err := q.db.ExecContext(ctx, setSequenceExitTags, arg.ExitTags, arg.ID)
 	return err
 }
 

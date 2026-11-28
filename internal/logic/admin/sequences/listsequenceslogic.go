@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/outlet-sh/outlet/internal/access"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 	"github.com/outlet-sh/outlet/internal/utils"
@@ -91,6 +92,7 @@ func (l *ListSequencesLogic) ListSequences() (resp *types.SequenceListResponse, 
 			SendTimezone:             sendTimezone,
 			OnCompletionSequenceId:   onCompletionSequenceId,
 			OnCompletionSequenceName: onCompletionSequenceName,
+			ExitTags:                 email.ExitTags(row.ExitTags),
 			CreatedAt:                utils.FormatNullString(row.CreatedAt),
 		})
 	}

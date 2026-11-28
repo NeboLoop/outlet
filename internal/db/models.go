@@ -402,6 +402,7 @@ type EmailSequence struct {
 	WindowEndHour          int64          `json:"window_end_hour"`
 	TrackOpens             int64          `json:"track_opens"`
 	TrackClicks            int64          `json:"track_clicks"`
+	ExitTags               string         `json:"exit_tags"`
 	AuthoredBy             string         `json:"authored_by"`
 }
 

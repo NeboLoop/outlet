@@ -35,6 +35,8 @@ type Querier interface {
 	CancelImportJob(ctx context.Context, arg CancelImportJobParams) error
 	// A reply, bounce or opt-out cancels everything still waiting for the person.
 	CancelOpenOutreachForContact(ctx context.Context, contactID sql.NullString) error
+	// Cancels what a contact's run of a sequence still has waiting: queued
+	// emails, and outreach drafts not yet approved.
 	CancelPendingEmailsForContactSequence(ctx context.Context, arg CancelPendingEmailsForContactSequenceParams) error
 	CancelValidationJob(ctx context.Context, arg CancelValidationJobParams) (int64, error)
 	// The send counts of a moved domain's mailboxes go to their new pool, so a
@@ -648,6 +650,9 @@ type Querier interface {
 	ListMailboxConnections(ctx context.Context, orgID string) ([]MailboxConnection, error)
 	ListMailboxes(ctx context.Context, orgID string) ([]Mailbox, error)
 	ListNetworkInstances(ctx context.Context) ([]NetworkInstance, error)
+	// A contact's runs of sequences that haven't finished or stopped, paused ones
+	// included, with each sequence's exit tags.
+	ListOpenSequenceStatesForContact(ctx context.Context, contactID sql.NullString) ([]ListOpenSequenceStatesForContactRow, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
 	ListOutreachDomains(ctx context.Context, orgID string) ([]DomainIdentity, error)
 	// A brand's outreach emails with one status, oldest first, with the
@@ -844,6 +849,8 @@ type Querier interface {
 	SetSendingPathwayAWSKeys(ctx context.Context, arg SetSendingPathwayAWSKeysParams) error
 	SetSendingPathwaySMTPPassword(ctx context.Context, arg SetSendingPathwaySMTPPasswordParams) error
 	SetSequenceActive(ctx context.Context, arg SetSequenceActiveParams) error
+	// exit_tags is a JSON array of the tags that end a contact's run of it.
+	SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error
 	SetSequenceStateMailbox(ctx context.Context, arg SetSequenceStateMailboxParams) error
 	SetUserEmailVerified(ctx context.Context, id string) error
 	// A verified prospect becomes 'prospect' (passed) or 'held' (failed).

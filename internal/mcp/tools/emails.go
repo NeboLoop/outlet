@@ -91,10 +91,11 @@ type EmailInput struct {
 	ConfirmationBody    string `json:"confirmation_body,omitempty" jsonschema:"Custom HTML body for double opt-in confirmation email. Use {{confirm_url}} for the confirmation link (list.update)"`
 
 	// Sequence fields
-	ListID       string `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
-	TriggerEvent string `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
-	SequenceType string `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
-	Active       *bool  `json:"active,omitempty" jsonschema:"Whether resource is active"`
+	ListID       string   `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
+	TriggerEvent string   `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
+	SequenceType string   `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
+	Active       *bool    `json:"active,omitempty" jsonschema:"Whether resource is active"`
+	ExitTags     []string `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"]: when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
 
 	// Template fields
 	SequenceID string `json:"sequence_id,omitempty" jsonschema:"Sequence ID (template.create, template.list, enrollment, entry_rule)"`
@@ -158,10 +159,10 @@ LIST RESOURCE:
 - list.export: Export subscribers as CSV: email, name, status, dates and custom fields (requires: id, optional: status, page_size up to 5000 rows (default 1000), cursor from the previous call's next_cursor)
 
 SEQUENCE RESOURCE:
-- sequence.create: Create a sequence (requires: name, list_id)
+- sequence.create: Create a sequence (requires: name, list_id; optional: exit_tags)
 - sequence.list: List sequences (optional: list_id filter)
 - sequence.get: Get a sequence with its emails (requires: id)
-- sequence.update: Update a sequence (requires: id)
+- sequence.update: Update a sequence (requires: id; optional: name, trigger_event, sequence_type, active, exit_tags)
 - sequence.delete: Delete a sequence (requires: id)
 - sequence.stats: Get sequence statistics (requires: id)
 
@@ -202,6 +203,7 @@ Examples:
   email(resource: list, action: subscribe, id: "1", email: "user@example.com")
   email(resource: list, action: export, id: "1", status: "active")
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
+  email(resource: sequence, action: update, id: "uuid", exit_tags: ["customer"])
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid", variables: {"plan": "pro"}, language: "es")
   email(resource: translation, action: set, template_id: "uuid", language: "es", subject: "Bienvenido", html_body: "<p>Hola {{first_name}}</p>")
   email(resource: translation, action: list, template_id: "uuid")
@@ -787,14 +789,15 @@ type SequenceListOutput struct {
 
 // SequenceCreateOutput defines output for sequence.create.
 type SequenceCreateOutput struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Slug         string `json:"slug"`
-	ListID       string `json:"list_id"`
-	TriggerEvent string `json:"trigger_event"`
-	SequenceType string `json:"sequence_type"`
-	Active       bool   `json:"active"`
-	Created      bool   `json:"created"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Slug         string   `json:"slug"`
+	ListID       string   `json:"list_id"`
+	TriggerEvent string   `json:"trigger_event"`
+	SequenceType string   `json:"sequence_type"`
+	Active       bool     `json:"active"`
+	ExitTags     []string `json:"exit_tags"`
+	Created      bool     `json:"created"`
 }
 
 // SequenceEmail represents an email in a sequence.
@@ -815,18 +818,20 @@ type SequenceGetOutput struct {
 	TriggerEvent string          `json:"trigger_event"`
 	SequenceType string          `json:"sequence_type"`
 	Active       bool            `json:"active"`
+	ExitTags     []string        `json:"exit_tags"`
 	Emails       []SequenceEmail `json:"emails"`
 }
 
 // SequenceUpdateOutput defines output for sequence.update.
 type SequenceUpdateOutput struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Slug         string `json:"slug"`
-	TriggerEvent string `json:"trigger_event"`
-	SequenceType string `json:"sequence_type"`
-	Active       bool   `json:"active"`
-	Updated      bool   `json:"updated"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Slug         string   `json:"slug"`
+	TriggerEvent string   `json:"trigger_event"`
+	SequenceType string   `json:"sequence_type"`
+	Active       bool     `json:"active"`
+	ExitTags     []string `json:"exit_tags"`
+	Updated      bool     `json:"updated"`
 }
 
 // SequenceStatsOutput defines output for sequence.stats.
@@ -917,6 +922,10 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create sequence: %w", err)
 	}
+	exitTags, err := email.SetExitTags(ctx, toolCtx.DB(), sequence.ID, input.ExitTags)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return nil, SequenceCreateOutput{
 		ID:           sequence.ID,
@@ -926,6 +935,7 @@ func handleSequenceCreate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		TriggerEvent: sequence.TriggerEvent,
 		SequenceType: sequence.SequenceType.String,
 		Active:       int64ToBool(sequence.IsActive),
+		ExitTags:     exitTags,
 		Created:      true,
 	}, nil
 }
@@ -1024,6 +1034,7 @@ func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		TriggerEvent: seq.TriggerEvent,
 		SequenceType: seq.SequenceType.String,
 		Active:       int64ToBool(seq.IsActive),
+		ExitTags:     email.ExitTags(seq.ExitTags),
 		Emails:       emails,
 	}, nil
 }
@@ -1082,6 +1093,12 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to update sequence: %w", err)
 	}
+	exitTags := email.ExitTags(seq.ExitTags)
+	if input.ExitTags != nil {
+		if exitTags, err = email.SetExitTags(ctx, toolCtx.DB(), seq.ID, input.ExitTags); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	return nil, SequenceUpdateOutput{
 		ID:           input.ID,
@@ -1090,6 +1107,7 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		TriggerEvent: triggerEvent,
 		SequenceType: sequenceType,
 		Active:       active,
+		ExitTags:     exitTags,
 		Updated:      true,
 	}, nil
 }
@@ -1727,6 +1745,7 @@ type EnrollmentItem struct {
 	CurrentPosition int    `json:"current_position"`
 	TotalSteps      int    `json:"total_steps"`
 	Status          string `json:"status"`
+	StoppedReason   string `json:"stopped_reason,omitempty"` // why a stopped run ended, such as "tag: customer"
 	StartedAt       string `json:"started_at,omitempty"`
 	CompletedAt     string `json:"completed_at,omitempty"`
 	PausedAt        string `json:"paused_at,omitempty"`
@@ -1986,7 +2005,9 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	items := make([]EnrollmentItem, 0, len(states))
 	for _, s := range states {
 		status := "active"
-		if s.CompletedAt.Valid && s.CompletedAt.String != "" {
+		if s.StoppedReason != "" {
+			status = "stopped"
+		} else if s.CompletedAt.Valid && s.CompletedAt.String != "" {
 			status = "completed"
 		} else if s.UnsubscribedAt.Valid && s.UnsubscribedAt.String != "" {
 			status = "unsubscribed"
@@ -2003,6 +2024,7 @@ func handleEnrollmentList(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 			CurrentPosition: int(s.CurrentPosition.Int64),
 			TotalSteps:      int(s.TotalSteps),
 			Status:          status,
+			StoppedReason:   s.StoppedReason,
 			StartedAt:       s.StartedAt.String,
 			CompletedAt:     s.CompletedAt.String,
 			PausedAt:        s.PausedAt.String,

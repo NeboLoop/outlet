@@ -393,12 +393,13 @@ type CreateOrgRequest struct {
 }
 
 type CreateSequenceRequest struct {
-	ListId       string `json:"list_id,optional"` // Optional - use entry rules instead
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	TriggerEvent string `json:"trigger_event,optional,default=manual"`
-	SequenceType string `json:"sequence_type,optional,default=lifecycle"` // lifecycle or transactional
-	IsActive     *bool  `json:"is_active,optional"`                       // Omitted starts it active
+	ListId       string   `json:"list_id,optional"` // Optional - use entry rules instead
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	TriggerEvent string   `json:"trigger_event,optional,default=manual"`
+	SequenceType string   `json:"sequence_type,optional,default=lifecycle"` // lifecycle or transactional
+	IsActive     *bool    `json:"is_active,optional"`                       // Omitted starts it active
+	ExitTags     []string `json:"exit_tags,optional"`                       // Tags that end a contact's run of it when added to them, e.g. ["customer"]
 }
 
 type CreateTemplateRequest struct {
@@ -2389,6 +2390,7 @@ type SequenceInfo struct {
 	OnCompletionSequenceId   string          `json:"on_completion_sequence_id,optional"`   // Chain to another sequence on completion
 	OnCompletionSequenceName string          `json:"on_completion_sequence_name,optional"` // Name of the chained sequence
 	EntryRules               []EntryRuleInfo `json:"entry_rules,optional"`
+	ExitTags                 []string        `json:"exit_tags"` // Tags that end a contact's run of it when added to them
 	CreatedAt                string          `json:"created_at"`
 }
 
@@ -2784,15 +2786,16 @@ type UpdateSendingPathwayRequest struct {
 }
 
 type UpdateSequenceRequest struct {
-	Id                     string  `path:"id"`
-	Name                   string  `json:"name,optional"`
-	ListId                 *string `json:"list_id,optional"` // Change which list this sequence belongs to
-	TriggerEvent           string  `json:"trigger_event,optional"`
-	SequenceType           string  `json:"sequence_type,optional"` // lifecycle or transactional
-	IsActive               bool    `json:"is_active,optional"`
-	SendHour               *int    `json:"send_hour,optional"`                 // Hour of day (0-23) to send emails
-	SendTimezone           string  `json:"send_timezone,optional"`             // Timezone for send_hour
-	OnCompletionSequenceId *string `json:"on_completion_sequence_id,optional"` // Chain to another sequence (null to clear)
+	Id                     string    `path:"id"`
+	Name                   string    `json:"name,optional"`
+	ListId                 *string   `json:"list_id,optional"` // Change which list this sequence belongs to
+	TriggerEvent           string    `json:"trigger_event,optional"`
+	SequenceType           string    `json:"sequence_type,optional"` // lifecycle or transactional
+	IsActive               bool      `json:"is_active,optional"`
+	SendHour               *int      `json:"send_hour,optional"`                 // Hour of day (0-23) to send emails
+	SendTimezone           string    `json:"send_timezone,optional"`             // Timezone for send_hour
+	OnCompletionSequenceId *string   `json:"on_completion_sequence_id,optional"` // Chain to another sequence (null to clear)
+	ExitTags               *[]string `json:"exit_tags,optional"`                 // Tags that end a contact's run of it when added to them, e.g. ["customer"]; [] clears, omitted keeps
 }
 
 type UpdateSettingsResponse struct {

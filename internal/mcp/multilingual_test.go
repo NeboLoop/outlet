@@ -17,7 +17,9 @@ import (
 func alpha(t *testing.T) *mcpFixture {
 	t.Helper()
 	f := newMCPFixture(t)
+	// Wired as svc.NewServiceContext wires them.
 	f.handler.svc.Sequences = email.NewSequenceServiceWithBaseURL(f.store, nil, "https://outlet.test")
+	f.store.OnTagAdded(f.handler.svc.Sequences.TagAdded)
 	f.exec(`UPDATE organizations SET mailing_address = '1 Main St, Provo UT' WHERE id = 'alpha-id'`)
 	f.initialize("mike", "s1")
 	_, isErr := f.call("mike", "s1", "brand", map[string]any{"resource": "brand", "action": "select", "slug": "alpha"})
@@ -231,4 +233,41 @@ func TestMCP_TransactionalDeleteTranslation(t *testing.T) {
 	f.ok("transactional", map[string]any{"action": "delete_translation", "id": "rcpt", "language": "es"}, nil)
 	_, isErr := f.call("mike", "s1", "transactional", map[string]any{"action": "get_translation", "id": "rcpt", "language": "es"})
 	assert.True(t, isErr)
+}
+
+// sequence.update sets exit tags; a tag added over MCP then ends the run, and
+// enrollment.list says why.
+func TestMCP_SequenceExitTags(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	f.exec(`INSERT INTO contacts (id, org_id, name, email) VALUES ('ana', 'alpha-id', 'Ana', 'ana@example.com')`)
+	var up struct {
+		ExitTags []string `json:"exit_tags"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "exit_tags": []string{" customer ", "customer", "churned"}}, &up)
+	assert.Equal(t, []string{"customer", "churned"}, up.ExitTags)
+	var got struct {
+		ExitTags []string `json:"exit_tags"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "get", "id": "seq"}, &got)
+	assert.Equal(t, []string{"customer", "churned"}, got.ExitTags)
+
+	f.ok("email", map[string]any{"resource": "enrollment", "action": "enroll", "sequence_id": "seq", "contact_id": "ana"}, nil)
+	f.ok("contact", map[string]any{"action": "add_tags", "id": "ana", "tags": "customer"}, nil)
+	var list struct {
+		Enrollments []struct {
+			Status        string
+			StoppedReason string `json:"stopped_reason"`
+		}
+	}
+	f.ok("email", map[string]any{"resource": "enrollment", "action": "list", "contact_id": "ana"}, &list)
+	require.Len(t, list.Enrollments, 1)
+	assert.Equal(t, "stopped", list.Enrollments[0].Status)
+	assert.Equal(t, "tag: customer", list.Enrollments[0].StoppedReason)
+	var pending int
+	require.NoError(t, f.store.GetDB().QueryRow(`SELECT COUNT(*) FROM email_queue WHERE status = 'pending'`).Scan(&pending))
+	assert.Zero(t, pending)
+
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "exit_tags": []string{}}, &up)
+	assert.Empty(t, up.ExitTags, "[] clears")
 }
