@@ -225,6 +225,8 @@ type Querier interface {
 	// A new sequence sends each email its delay after the contact joins (no
 	// fixed send hour), as the app shows; a send hour is set with UpdateSequence.
 	CreateSequence(ctx context.Context, arg CreateSequenceParams) (EmailSequence, error)
+	// send_if_tag and send_unless_tag are the step's tag condition ('' none),
+	// checked by email.StepTagCondition.
 	CreateTemplate(ctx context.Context, arg CreateTemplateParams) (EmailTemplate, error)
 	// Transactional Emails
 	// API-triggered transactional email templates and sends
@@ -852,10 +854,15 @@ type Querier interface {
 	// exit_tags is a JSON array of the tags that end a contact's run of it.
 	SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error
 	SetSequenceStateMailbox(ctx context.Context, arg SetSequenceStateMailboxParams) error
+	// The step is sent only to a contact who has send_if_tag and not to one who
+	// has send_unless_tag; '' is no condition.
+	SetStepTagCondition(ctx context.Context, arg SetStepTagConditionParams) error
 	SetUserEmailVerified(ctx context.Context, id string) error
 	// A verified prospect becomes 'prospect' (passed) or 'held' (failed).
 	SetVerifiedProspectStatus(ctx context.Context, arg SetVerifiedProspectStatusParams) error
 	SkipOutreachEmail(ctx context.Context, arg SkipOutreachEmailParams) (int64, error)
+	// A step whose tag condition failed when its time came: recorded, not sent.
+	SkipQueuedEmail(ctx context.Context, arg SkipQueuedEmailParams) error
 	StartValidationJob(ctx context.Context, arg StartValidationJobParams) (int64, error)
 	// Ends a person's sequence: a reply, bounce, opt-out or complaint.
 	StopSequenceState(ctx context.Context, arg StopSequenceStateParams) error

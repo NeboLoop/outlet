@@ -271,3 +271,41 @@ func TestMCP_SequenceExitTags(t *testing.T) {
 	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "exit_tags": []string{}}, &up)
 	assert.Empty(t, up.ExitTags, "[] clears")
 }
+
+// template.update and template.create set a step's tag condition, reads show
+// it, "" clears it, and an outreach step can't have one.
+func TestMCP_TemplateTagCondition(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	var up struct {
+		SendIfTag     string `json:"send_if_tag"`
+		SendUnlessTag string `json:"send_unless_tag"`
+	}
+	f.ok("email", map[string]any{"resource": "template", "action": "update", "id": "t1", "send_unless_tag": "customer"}, &up)
+	assert.Equal(t, "customer", up.SendUnlessTag)
+	var got struct {
+		Subject       string
+		SendUnlessTag string `json:"send_unless_tag"`
+	}
+	f.ok("email", map[string]any{"resource": "template", "action": "get", "id": "t1"}, &got)
+	assert.Equal(t, "customer", got.SendUnlessTag)
+	assert.Equal(t, "Welcome", got.Subject, "the rest of the step is unchanged")
+
+	f.ok("email", map[string]any{"resource": "template", "action": "update", "id": "t1", "send_unless_tag": ""}, &up)
+	assert.Empty(t, up.SendUnlessTag, "empty clears")
+
+	var made struct {
+		ID        string
+		SendIfTag string `json:"send_if_tag"`
+	}
+	f.ok("email", map[string]any{"resource": "template", "action": "create", "sequence_id": "seq", "subject": "VIP", "html_body": "<p>VIP</p>", "send_if_tag": "vip"}, &made)
+	assert.Equal(t, "vip", made.SendIfTag)
+
+	f.exec(`INSERT INTO email_sequences (id, org_id, slug, name, trigger_event, sequence_type) VALUES ('cold', 'alpha-id', 'cold', 'Cold', 'manual', 'outreach')`)
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "template", "action": "create", "sequence_id": "cold", "subject": "Hi", "html_body": "<p>Hi</p>", "send_if_tag": "vip"})
+	assert.True(t, isErr)
+	assert.Contains(t, text, "outreach")
+	var n int
+	require.NoError(t, f.store.GetDB().QueryRow(`SELECT COUNT(*) FROM email_templates WHERE sequence_id = 'cold'`).Scan(&n))
+	assert.Zero(t, n, "nothing is created when the condition is refused")
+}

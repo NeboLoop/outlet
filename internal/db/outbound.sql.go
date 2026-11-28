@@ -1959,7 +1959,7 @@ func (q *Queries) ListProspects(ctx context.Context, arg ListProspectsParams) ([
 }
 
 const listSequenceSteps = `-- name: ListSequenceSteps :many
-SELECT id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at FROM email_templates WHERE sequence_id = ? ORDER BY position
+SELECT id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at, send_if_tag, send_unless_tag FROM email_templates WHERE sequence_id = ? ORDER BY position
 `
 
 func (q *Queries) ListSequenceSteps(ctx context.Context, sequenceID sql.NullString) ([]EmailTemplate, error) {
@@ -1985,6 +1985,8 @@ func (q *Queries) ListSequenceSteps(ctx context.Context, sequenceID sql.NullStri
 			&i.IsActive,
 			&i.IsTransactional,
 			&i.CreatedAt,
+			&i.SendIfTag,
+			&i.SendUnlessTag,
 		); err != nil {
 			return nil, err
 		}

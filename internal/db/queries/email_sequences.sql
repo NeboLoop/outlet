@@ -76,12 +76,12 @@ WHERE css.contact_id = sqlc.arg(contact_id)
 DELETE FROM email_sequences WHERE id = sqlc.arg(id);
 
 -- name: GetTemplateByID :one
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE id = sqlc.arg(id);
 
 -- name: ListTemplatesBySequence :many
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE sequence_id = sqlc.arg(sequence_id)
 ORDER BY position;
@@ -97,13 +97,26 @@ FROM email_templates
 WHERE sequence_id = sqlc.arg(sequence_id) AND template_type = 'confirmation' AND is_active = 1;
 
 -- name: CreateTemplate :one
-INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(sequence_id), sqlc.arg(position), sqlc.arg(delay_hours), sqlc.arg(subject), sqlc.arg(html_body), sqlc.arg(plain_text), sqlc.arg(template_type), sqlc.arg(is_active), sqlc.arg(design_id), datetime('now'))
+-- send_if_tag and send_unless_tag are the step's tag condition ('' none),
+-- checked by email.StepTagCondition.
+INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, send_if_tag, send_unless_tag, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(sequence_id), sqlc.arg(position), sqlc.arg(delay_hours), sqlc.arg(subject), sqlc.arg(html_body), sqlc.arg(plain_text), sqlc.arg(template_type), sqlc.arg(is_active), sqlc.arg(design_id), sqlc.arg(send_if_tag), sqlc.arg(send_unless_tag), datetime('now'))
 RETURNING *;
 
 -- name: UpdateTemplate :exec
 UPDATE email_templates
 SET position = sqlc.arg(position), delay_hours = sqlc.arg(delay_hours), subject = sqlc.arg(subject), html_body = sqlc.arg(html_body), plain_text = sqlc.arg(plain_text), template_type = sqlc.arg(template_type), is_active = sqlc.arg(is_active), design_id = sqlc.arg(design_id)
+WHERE id = sqlc.arg(id);
+
+-- name: SetStepTagCondition :exec
+-- The step is sent only to a contact who has send_if_tag and not to one who
+-- has send_unless_tag; '' is no condition.
+UPDATE email_templates SET send_if_tag = sqlc.arg(send_if_tag), send_unless_tag = sqlc.arg(send_unless_tag)
+WHERE id = sqlc.arg(id);
+
+-- name: SkipQueuedEmail :exec
+-- A step whose tag condition failed when its time came: recorded, not sent.
+UPDATE email_queue SET status = 'skipped', error_message = sqlc.arg(reason)
 WHERE id = sqlc.arg(id);
 
 -- name: DeleteTemplate :exec
@@ -141,7 +154,7 @@ WHERE id IN (
 -- name: GetPendingEmails :many
 -- Returns the sequence emails claimed with claim_token.
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
-       et.subject, et.html_body, et.template_type, et.is_transactional,
+       et.subject, et.html_body, et.template_type, et.is_transactional, et.send_if_tag, et.send_unless_tag,
        c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html

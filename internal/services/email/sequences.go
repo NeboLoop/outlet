@@ -450,6 +450,17 @@ func (s *SequenceService) ProcessPendingEmails(ctx context.Context, batchSize in
 
 	sent := 0
 	for _, email := range pendingEmails {
+		// A step whose tag condition fails now is skipped, and the next one
+		// queued from now.
+		if reason := StepSkipReason(ctx, s.db, email.ContactID.String, email.SendIfTag, email.SendUnlessTag); reason != "" {
+			if err := s.db.SkipQueuedEmail(ctx, db.SkipQueuedEmailParams{Reason: sql.NullString{String: reason, Valid: true}, ID: email.ID}); err != nil {
+				logx.Errorf("Failed to skip email %s: %v", email.ID, err)
+				continue
+			}
+			logx.Infof("Email %s to %s %s", email.ID, email.Email, reason)
+			s.advanceSequence(ctx, email)
+			continue
+		}
 		subject, htmlBody := s.renderQueued(ctx, email)
 
 		// Send the email

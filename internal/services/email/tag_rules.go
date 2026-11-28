@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -94,4 +95,49 @@ func (s *SequenceService) exitOnTag(ctx context.Context, contactID, tag string) 
 		}
 		logx.Infof("Contact %s left sequence %s: tag %q", contactID, st.Slug, tag)
 	}
+}
+
+// A step can carry a tag condition: it is sent only to a contact who has its
+// send_if_tag and not to one who has its send_unless_tag. The condition is
+// checked when the step's time comes; a step whose condition fails is
+// skipped, the skip recorded on its queued email, and the sequence moves on
+// to the next step, whose delay counts from the skip.
+
+// ErrOutreachCondition means a tag condition was set on an outreach step:
+// outreach steps are written when the step before them sends, so they have
+// none.
+var ErrOutreachCondition = errors.New("tag conditions are for steps of sequences other than outreach")
+
+// StepTagCondition is a tag condition ('' for none) as a step of a sequence
+// of sequenceType keeps it, or ErrOutreachCondition.
+func StepTagCondition(sequenceType, sendIfTag, sendUnlessTag string) (ifTag, unlessTag string, err error) {
+	ifTag, unlessTag = strings.TrimSpace(sendIfTag), strings.TrimSpace(sendUnlessTag)
+	if sequenceType == "outreach" && (ifTag != "" || unlessTag != "") {
+		return "", "", ErrOutreachCondition
+	}
+	return ifTag, unlessTag, nil
+}
+
+// SetStepTagCondition saves a step's tag condition ('' for none) and returns
+// it as kept.
+func SetStepTagCondition(ctx context.Context, store *db.Store, stepID, sequenceType, sendIfTag, sendUnlessTag string) (ifTag, unlessTag string, err error) {
+	if ifTag, unlessTag, err = StepTagCondition(sequenceType, sendIfTag, sendUnlessTag); err != nil {
+		return "", "", err
+	}
+	if err := store.SetStepTagCondition(ctx, db.SetStepTagConditionParams{ID: stepID, SendIfTag: ifTag, SendUnlessTag: unlessTag}); err != nil {
+		return "", "", fmt.Errorf("save the step's tag condition: %w", err)
+	}
+	return ifTag, unlessTag, nil
+}
+
+// StepSkipReason is why a step whose time has come is not sent to the
+// contact, by its tag condition, or "" when it is sent.
+func StepSkipReason(ctx context.Context, store *db.Store, contactID, sendIfTag, sendUnlessTag string) string {
+	if sendIfTag != "" && !hasTag(ctx, store, contactID, sendIfTag) {
+		return "skipped: the contact doesn't have the tag " + sendIfTag
+	}
+	if sendUnlessTag != "" && hasTag(ctx, store, contactID, sendUnlessTag) {
+		return "skipped: the contact has the tag " + sendUnlessTag
+	}
+	return ""
 }

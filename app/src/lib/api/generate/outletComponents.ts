@@ -423,6 +423,8 @@ export interface CreateTemplateRequest {
 	template_type?: string // none, simple, branded
 	is_active?: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag?: string // Sent only to a contact who has this tag when its time comes, else skipped
+	send_unless_tag?: string // Skipped for a contact who has this tag when its time comes
 }
 
 export interface CreateTransactionalEmailRequest {
@@ -2669,6 +2671,8 @@ export interface TemplateInfo {
 	template_type: string // none, simple, branded
 	is_active: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag: string // Sent only to a contact who has this tag; '' none
+	send_unless_tag: string // Skipped for a contact who has this tag; '' none
 	created_at: string
 }
 
@@ -2975,6 +2979,8 @@ export interface UpdateTemplateRequest {
 	template_type?: string // none, simple, branded
 	is_active?: boolean
 	design_id?: string // Optional reference to email design
+	send_if_tag?: string // Sent only to a contact who has this tag when its time comes, else skipped; "" clears, omitted keeps
+	send_unless_tag?: string // Skipped for a contact who has this tag when its time comes; "" clears, omitted keeps
 }
 export interface UpdateTemplateRequestParams {
 }

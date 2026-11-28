@@ -59,15 +59,17 @@ func (l *GetSequenceLogic) GetSequence(req *types.GetSequenceRequest) (resp *typ
 	templateInfos := make([]types.TemplateInfo, 0, len(templates))
 	for _, t := range templates {
 		templateInfos = append(templateInfos, types.TemplateInfo{
-			Id:           t.ID,
-			SequenceId:   t.SequenceID.String,
-			Position:     int(t.Position),
-			DelayHours:   int(t.DelayHours),
-			Subject:      t.Subject,
-			HtmlBody:     t.HtmlBody,
-			TemplateType: t.TemplateType.String,
-			IsActive:     t.IsActive.Int64 == 1,
-			CreatedAt:    utils.FormatNullString(t.CreatedAt),
+			Id:            t.ID,
+			SequenceId:    t.SequenceID.String,
+			Position:      int(t.Position),
+			DelayHours:    int(t.DelayHours),
+			Subject:       t.Subject,
+			HtmlBody:      t.HtmlBody,
+			TemplateType:  t.TemplateType.String,
+			IsActive:      t.IsActive.Int64 == 1,
+			SendIfTag:     t.SendIfTag,
+			SendUnlessTag: t.SendUnlessTag,
+			CreatedAt:     utils.FormatNullString(t.CreatedAt),
 		})
 	}
 

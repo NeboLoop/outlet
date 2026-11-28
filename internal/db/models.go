@@ -420,6 +420,8 @@ type EmailTemplate struct {
 	IsActive        sql.NullInt64  `json:"is_active"`
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
 	CreatedAt       sql.NullString `json:"created_at"`
+	SendIfTag       string         `json:"send_if_tag"`
+	SendUnlessTag   string         `json:"send_unless_tag"`
 }
 
 type EmailTemplateTranslation struct {

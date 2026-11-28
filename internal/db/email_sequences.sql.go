@@ -287,24 +287,28 @@ func (q *Queries) CreateSequence(ctx context.Context, arg CreateSequenceParams) 
 }
 
 const createTemplate = `-- name: CreateTemplate :one
-INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))
-RETURNING id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at
+INSERT INTO email_templates (id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, send_if_tag, send_unless_tag, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'))
+RETURNING id, org_id, sequence_id, design_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, is_transactional, created_at, send_if_tag, send_unless_tag
 `
 
 type CreateTemplateParams struct {
-	ID           string         `json:"id"`
-	SequenceID   sql.NullString `json:"sequence_id"`
-	Position     int64          `json:"position"`
-	DelayHours   int64          `json:"delay_hours"`
-	Subject      string         `json:"subject"`
-	HtmlBody     string         `json:"html_body"`
-	PlainText    sql.NullString `json:"plain_text"`
-	TemplateType sql.NullString `json:"template_type"`
-	IsActive     sql.NullInt64  `json:"is_active"`
-	DesignID     sql.NullInt64  `json:"design_id"`
+	ID            string         `json:"id"`
+	SequenceID    sql.NullString `json:"sequence_id"`
+	Position      int64          `json:"position"`
+	DelayHours    int64          `json:"delay_hours"`
+	Subject       string         `json:"subject"`
+	HtmlBody      string         `json:"html_body"`
+	PlainText     sql.NullString `json:"plain_text"`
+	TemplateType  sql.NullString `json:"template_type"`
+	IsActive      sql.NullInt64  `json:"is_active"`
+	DesignID      sql.NullInt64  `json:"design_id"`
+	SendIfTag     string         `json:"send_if_tag"`
+	SendUnlessTag string         `json:"send_unless_tag"`
 }
 
+// send_if_tag and send_unless_tag are the step's tag condition (” none),
+// checked by email.StepTagCondition.
 func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) (EmailTemplate, error) {
 	row := q.db.QueryRowContext(ctx, createTemplate,
 		arg.ID,
@@ -317,6 +321,8 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 		arg.TemplateType,
 		arg.IsActive,
 		arg.DesignID,
+		arg.SendIfTag,
+		arg.SendUnlessTag,
 	)
 	var i EmailTemplate
 	err := row.Scan(
@@ -333,6 +339,8 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 		&i.IsActive,
 		&i.IsTransactional,
 		&i.CreatedAt,
+		&i.SendIfTag,
+		&i.SendUnlessTag,
 	)
 	return i, err
 }
@@ -814,7 +822,7 @@ func (q *Queries) GetNextTemplate(ctx context.Context, arg GetNextTemplateParams
 
 const getPendingEmails = `-- name: GetPendingEmails :many
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
-       et.subject, et.html_body, et.template_type, et.is_transactional,
+       et.subject, et.html_body, et.template_type, et.is_transactional, et.send_if_tag, et.send_unless_tag,
        c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html
@@ -838,6 +846,8 @@ type GetPendingEmailsRow struct {
 	HtmlBody        string         `json:"html_body"`
 	TemplateType    sql.NullString `json:"template_type"`
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
+	SendIfTag       string         `json:"send_if_tag"`
+	SendUnlessTag   string         `json:"send_unless_tag"`
 	Email           string         `json:"email"`
 	Name            string         `json:"name"`
 	Language        string         `json:"language"`
@@ -866,6 +876,8 @@ func (q *Queries) GetPendingEmails(ctx context.Context, claimToken sql.NullStrin
 			&i.HtmlBody,
 			&i.TemplateType,
 			&i.IsTransactional,
+			&i.SendIfTag,
+			&i.SendUnlessTag,
 			&i.Email,
 			&i.Name,
 			&i.Language,
@@ -1107,23 +1119,25 @@ func (q *Queries) GetSequenceStats(ctx context.Context, sequenceID sql.NullStrin
 }
 
 const getTemplateByID = `-- name: GetTemplateByID :one
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE id = ?1
 `
 
 type GetTemplateByIDRow struct {
-	ID           string         `json:"id"`
-	SequenceID   sql.NullString `json:"sequence_id"`
-	Position     int64          `json:"position"`
-	DelayHours   int64          `json:"delay_hours"`
-	Subject      string         `json:"subject"`
-	HtmlBody     string         `json:"html_body"`
-	PlainText    sql.NullString `json:"plain_text"`
-	TemplateType sql.NullString `json:"template_type"`
-	IsActive     sql.NullInt64  `json:"is_active"`
-	DesignID     sql.NullInt64  `json:"design_id"`
-	CreatedAt    sql.NullString `json:"created_at"`
+	ID            string         `json:"id"`
+	SequenceID    sql.NullString `json:"sequence_id"`
+	Position      int64          `json:"position"`
+	DelayHours    int64          `json:"delay_hours"`
+	Subject       string         `json:"subject"`
+	HtmlBody      string         `json:"html_body"`
+	PlainText     sql.NullString `json:"plain_text"`
+	TemplateType  sql.NullString `json:"template_type"`
+	IsActive      sql.NullInt64  `json:"is_active"`
+	DesignID      sql.NullInt64  `json:"design_id"`
+	CreatedAt     sql.NullString `json:"created_at"`
+	SendIfTag     string         `json:"send_if_tag"`
+	SendUnlessTag string         `json:"send_unless_tag"`
 }
 
 func (q *Queries) GetTemplateByID(ctx context.Context, id string) (GetTemplateByIDRow, error) {
@@ -1141,6 +1155,8 @@ func (q *Queries) GetTemplateByID(ctx context.Context, id string) (GetTemplateBy
 		&i.IsActive,
 		&i.DesignID,
 		&i.CreatedAt,
+		&i.SendIfTag,
+		&i.SendUnlessTag,
 	)
 	return i, err
 }
@@ -1588,24 +1604,26 @@ func (q *Queries) ListSequencesByOrg(ctx context.Context, orgID sql.NullString) 
 }
 
 const listTemplatesBySequence = `-- name: ListTemplatesBySequence :many
-SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at
+SELECT id, sequence_id, position, delay_hours, subject, html_body, plain_text, template_type, is_active, design_id, created_at, send_if_tag, send_unless_tag
 FROM email_templates
 WHERE sequence_id = ?1
 ORDER BY position
 `
 
 type ListTemplatesBySequenceRow struct {
-	ID           string         `json:"id"`
-	SequenceID   sql.NullString `json:"sequence_id"`
-	Position     int64          `json:"position"`
-	DelayHours   int64          `json:"delay_hours"`
-	Subject      string         `json:"subject"`
-	HtmlBody     string         `json:"html_body"`
-	PlainText    sql.NullString `json:"plain_text"`
-	TemplateType sql.NullString `json:"template_type"`
-	IsActive     sql.NullInt64  `json:"is_active"`
-	DesignID     sql.NullInt64  `json:"design_id"`
-	CreatedAt    sql.NullString `json:"created_at"`
+	ID            string         `json:"id"`
+	SequenceID    sql.NullString `json:"sequence_id"`
+	Position      int64          `json:"position"`
+	DelayHours    int64          `json:"delay_hours"`
+	Subject       string         `json:"subject"`
+	HtmlBody      string         `json:"html_body"`
+	PlainText     sql.NullString `json:"plain_text"`
+	TemplateType  sql.NullString `json:"template_type"`
+	IsActive      sql.NullInt64  `json:"is_active"`
+	DesignID      sql.NullInt64  `json:"design_id"`
+	CreatedAt     sql.NullString `json:"created_at"`
+	SendIfTag     string         `json:"send_if_tag"`
+	SendUnlessTag string         `json:"send_unless_tag"`
 }
 
 func (q *Queries) ListTemplatesBySequence(ctx context.Context, sequenceID sql.NullString) ([]ListTemplatesBySequenceRow, error) {
@@ -1629,6 +1647,8 @@ func (q *Queries) ListTemplatesBySequence(ctx context.Context, sequenceID sql.Nu
 			&i.IsActive,
 			&i.DesignID,
 			&i.CreatedAt,
+			&i.SendIfTag,
+			&i.SendUnlessTag,
 		); err != nil {
 			return nil, err
 		}
@@ -1848,6 +1868,40 @@ type SetSequenceExitTagsParams struct {
 // exit_tags is a JSON array of the tags that end a contact's run of it.
 func (q *Queries) SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error {
 	_, err := q.db.ExecContext(ctx, setSequenceExitTags, arg.ExitTags, arg.ID)
+	return err
+}
+
+const setStepTagCondition = `-- name: SetStepTagCondition :exec
+UPDATE email_templates SET send_if_tag = ?1, send_unless_tag = ?2
+WHERE id = ?3
+`
+
+type SetStepTagConditionParams struct {
+	SendIfTag     string `json:"send_if_tag"`
+	SendUnlessTag string `json:"send_unless_tag"`
+	ID            string `json:"id"`
+}
+
+// The step is sent only to a contact who has send_if_tag and not to one who
+// has send_unless_tag; ” is no condition.
+func (q *Queries) SetStepTagCondition(ctx context.Context, arg SetStepTagConditionParams) error {
+	_, err := q.db.ExecContext(ctx, setStepTagCondition, arg.SendIfTag, arg.SendUnlessTag, arg.ID)
+	return err
+}
+
+const skipQueuedEmail = `-- name: SkipQueuedEmail :exec
+UPDATE email_queue SET status = 'skipped', error_message = ?1
+WHERE id = ?2
+`
+
+type SkipQueuedEmailParams struct {
+	Reason sql.NullString `json:"reason"`
+	ID     string         `json:"id"`
+}
+
+// A step whose tag condition failed when its time came: recorded, not sent.
+func (q *Queries) SkipQueuedEmail(ctx context.Context, arg SkipQueuedEmailParams) error {
+	_, err := q.db.ExecContext(ctx, skipQueuedEmail, arg.Reason, arg.ID)
 	return err
 }
 
