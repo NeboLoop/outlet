@@ -98,6 +98,15 @@ func (l *UpdateContactLogic) UpdateContact(req *types.UpdateContactRequest) (res
 		tagList = append(tagList, t.Tag)
 	}
 
+	// The lists the contact is actively subscribed to, by slug.
+	lists, err := l.svcCtx.DB.ListContactActiveListSlugs(l.ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	if lists == nil {
+		lists = []string{} // "lists": [], never null
+	}
+
 	// Determine status
 	status := "active"
 	if updated.Status.Valid && updated.Status.String != "" {
@@ -119,7 +128,7 @@ func (l *UpdateContactLogic) UpdateContact(req *types.UpdateContactRequest) (res
 		Status:        status,
 		EmailVerified: updated.EmailVerified == 1,
 		Tags:          tagList,
-		Lists:         []string{},
+		Lists:         lists,
 		CustomFields:  fields,
 		Language:      updated.Language,
 		Source:        updated.Source.String,

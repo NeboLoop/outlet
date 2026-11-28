@@ -26,6 +26,9 @@ func TestSubscriptionActivated_StartsEverySignupSequence(t *testing.T) {
 			('c1', 'org-a', 'course', 1, 'S', 'B'),
 			('p1', 'org-a', 'paused', 1, 'S', 'B'),
 			('e1', 'org-a', 'elsewhere', 1, 'S', 'B')`,
+		// Ana's subscription to News is active, as it is when the store
+		// runs SubscriptionActivated.
+		`INSERT INTO list_subscribers (id, list_id, contact_id, status) VALUES ('ana-news', 1, 'ana', 'active')`,
 	} {
 		if _, err := conn.Exec(q); err != nil {
 			t.Fatal(q, err)

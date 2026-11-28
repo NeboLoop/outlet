@@ -673,6 +673,38 @@ func (q *Queries) GetSubscriberSequenceEnrollments(ctx context.Context, contactI
 	return items, nil
 }
 
+const listContactActiveListSlugs = `-- name: ListContactActiveListSlugs :many
+SELECT el.slug FROM list_subscribers ls
+JOIN email_lists el ON el.id = ls.list_id
+WHERE ls.contact_id = ?1 AND ls.status = 'active'
+ORDER BY el.slug
+`
+
+// The slugs of the lists a contact is actively subscribed to: not
+// unsubscribed, not waiting on a confirmation.
+func (q *Queries) ListContactActiveListSlugs(ctx context.Context, contactID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listContactActiveListSlugs, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContactSubscriptions = `-- name: ListContactSubscriptions :many
 SELECT id, list_id FROM list_subscribers WHERE contact_id = ?1
 `
