@@ -1174,6 +1174,15 @@ type ListTransactionalEmailsResponse struct {
 	Total     int                      `json:"total"`
 }
 
+type ListTranslationsRequest struct {
+	Id string `path:"id"` // step (template) or transactional email ID
+}
+
+type ListTranslationsResponse struct {
+	MasterVersion string            `json:"master_version"` // the original's version now
+	Translations  []TranslationInfo `json:"translations"`
+}
+
 type ListValidationJobsRequest struct {
 	Page  int `form:"page,optional,default=1"`
 	Limit int `form:"limit,optional,default=20"`
@@ -2258,6 +2267,7 @@ type SendEmailRequest struct {
 	ListSlug     string            `json:"list_slug,optional"`    // Marketing only, and required for it: the list the recipient subscribed to. Sent only to an active subscriber, with an unsubscribe link
 	TrackOpens   bool              `json:"track_opens,optional"`  // Add an open pixel
 	TrackClicks  bool              `json:"track_clicks,optional"` // Send links through click tracking
+	Language     string            `json:"language,optional"`     // With template_slug: the translation to send (BCP 47: es, pt-BR); default the recipient contact's language
 }
 
 type SendEmailResponse struct {
@@ -2396,6 +2406,14 @@ type SequenceStatsResponse struct {
 	Unsubscribed     int `json:"unsubscribed"`
 	EmailsSent       int `json:"emails_sent"`
 	EmailsPending    int `json:"emails_pending"`
+}
+
+type SetTranslationRequest struct {
+	Id        string `path:"id"`
+	Language  string `path:"language"` // BCP 47 tag: es, pt-BR
+	Subject   string `json:"subject,optional"`
+	HtmlBody  string `json:"html_body,optional"`
+	PlainText string `json:"plain_text,optional"`
 }
 
 type SetupStatusResponse struct {
@@ -2570,6 +2588,21 @@ type TransactionalStatsResponse struct {
 	Clicked   int `json:"clicked"`
 	Bounced   int `json:"bounced"`
 	Failed    int `json:"failed"`
+}
+
+type TranslationInfo struct {
+	Language      string `json:"language"`
+	Subject       string `json:"subject"`
+	HtmlBody      string `json:"html_body"`
+	PlainText     string `json:"plain_text"`
+	SourceVersion string `json:"source_version"`
+	Stale         bool   `json:"stale"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
+type TranslationRequest struct {
+	Id       string `path:"id"`
+	Language string `path:"language"` // BCP 47 tag: es, pt-BR
 }
 
 type UnenrollSequenceRequest struct {

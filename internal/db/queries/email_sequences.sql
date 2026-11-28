@@ -129,7 +129,7 @@ WHERE id IN (
 -- Returns the sequence emails claimed with claim_token.
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
        et.subject, et.html_body, et.template_type, et.is_transactional,
-       c.email, c.name,
+       c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html
 FROM email_queue eq

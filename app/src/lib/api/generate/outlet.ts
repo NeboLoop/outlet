@@ -1248,6 +1248,39 @@ export function deleteTemplate(params: components.DeleteTemplateRequestParams, i
 
 /**
  * @description 
+ * @param params
+ */
+export function listStepTranslations(params: components.ListTranslationsRequestParams, id: string) {
+	return webapi.get<components.ListTranslationsResponse>(`/api/admin/templates/${id}/translations`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function getStepTranslation(params: components.TranslationRequestParams, id: string, language: string) {
+	return webapi.get<components.TranslationInfo>(`/api/admin/templates/${id}/translations/${language}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function setStepTranslation(params: components.SetTranslationRequestParams, req: components.SetTranslationRequest, id: string, language: string) {
+	return webapi.put<components.TranslationInfo>(`/api/admin/templates/${id}/translations/${language}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteStepTranslation(params: components.TranslationRequestParams, id: string, language: string) {
+	return webapi.delete<components.Response>(`/api/admin/templates/${id}/translations/${language}`, params)
+}
+
+/**
+ * @description 
  */
 export function getPlatformSettings() {
 	return webapi.get<components.GetPlatformSettingsResponse>(`/api/admin/settings`)
@@ -1383,6 +1416,39 @@ export function deleteTransactionalEmail(params: components.DeleteTransactionalE
  */
 export function getTransactionalEmailStats(params: components.GetTransactionalEmailRequestParams, id: string) {
 	return webapi.get<components.TransactionalStatsResponse>(`/api/admin/transactional-emails/${id}/stats`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function listTransactionalTranslations(params: components.ListTranslationsRequestParams, id: string) {
+	return webapi.get<components.ListTranslationsResponse>(`/api/admin/transactional-emails/${id}/translations`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function getTransactionalTranslation(params: components.TranslationRequestParams, id: string, language: string) {
+	return webapi.get<components.TranslationInfo>(`/api/admin/transactional-emails/${id}/translations/${language}`, params)
+}
+
+/**
+ * @description 
+ * @param params
+ * @param req
+ */
+export function setTransactionalTranslation(params: components.SetTranslationRequestParams, req: components.SetTranslationRequest, id: string, language: string) {
+	return webapi.put<components.TranslationInfo>(`/api/admin/transactional-emails/${id}/translations/${language}`, params, req)
+}
+
+/**
+ * @description 
+ * @param params
+ */
+export function deleteTransactionalTranslation(params: components.TranslationRequestParams, id: string, language: string) {
+	return webapi.delete<components.Response>(`/api/admin/transactional-emails/${id}/translations/${language}`, params)
 }
 
 /**

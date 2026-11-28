@@ -175,6 +175,7 @@ SELECT
     eq.status,
     c.email,
     c.name,
+    c.language,
     et.subject,
     et.html_body,
     et.template_type,
@@ -200,6 +201,7 @@ type GetEmailQueueByTrackingTokenRow struct {
 	Status                 sql.NullString `json:"status"`
 	Email                  string         `json:"email"`
 	Name                   string         `json:"name"`
+	Language               string         `json:"language"`
 	Subject                sql.NullString `json:"subject"`
 	HtmlBody               sql.NullString `json:"html_body"`
 	TemplateType           sql.NullString `json:"template_type"`
@@ -220,6 +222,7 @@ func (q *Queries) GetEmailQueueByTrackingToken(ctx context.Context, token sql.Nu
 		&i.Status,
 		&i.Email,
 		&i.Name,
+		&i.Language,
 		&i.Subject,
 		&i.HtmlBody,
 		&i.TemplateType,

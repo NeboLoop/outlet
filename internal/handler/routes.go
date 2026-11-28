@@ -966,6 +966,26 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/templates/:id",
 					Handler: adminsequences.DeleteTemplateHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/templates/:id/translations",
+					Handler: adminsequences.ListStepTranslationsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/templates/:id/translations/:language",
+					Handler: adminsequences.GetStepTranslationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/templates/:id/translations/:language",
+					Handler: adminsequences.SetStepTranslationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/templates/:id/translations/:language",
+					Handler: adminsequences.DeleteStepTranslationHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/api/admin"),
@@ -1091,6 +1111,26 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/transactional-emails/:id/stats",
 					Handler: admintransactional.GetTransactionalEmailStatsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/transactional-emails/:id/translations",
+					Handler: admintransactional.ListTransactionalTranslationsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/transactional-emails/:id/translations/:language",
+					Handler: admintransactional.GetTransactionalTranslationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/transactional-emails/:id/translations/:language",
+					Handler: admintransactional.SetTransactionalTranslationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodDelete,
+					Path:    "/transactional-emails/:id/translations/:language",
+					Handler: admintransactional.DeleteTransactionalTranslationHandler(serverCtx),
 				},
 				{
 					// Send a test transactional email as the signed-in member, through the same send as the SDK route

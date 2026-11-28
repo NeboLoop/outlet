@@ -65,17 +65,18 @@ func sameBrand(ctx context.Context, toolCtx *mcpctx.ToolContext, rec access.Reco
 
 // emailActions defines valid actions for each email resource.
 var emailActions = map[string][]string{
-	"list":       {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe", "export"},
-	"sequence":   {"create", "list", "get", "update", "delete", "stats"},
-	"template":   {"create", "list", "get", "update", "delete"},
-	"enrollment": {"enroll", "unenroll", "pause", "resume", "list"},
-	"entry_rule": {"create", "list", "update", "delete"},
-	"queue":      {"list", "cancel"},
+	"list":        {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe", "export"},
+	"sequence":    {"create", "list", "get", "update", "delete", "stats"},
+	"template":    {"create", "list", "get", "update", "delete"},
+	"translation": {"set", "list", "get", "delete"}, // a template's translations, one per language
+	"enrollment":  {"enroll", "unenroll", "pause", "resume", "list"},
+	"entry_rule":  {"create", "list", "update", "delete"},
+	"queue":       {"list", "cancel"},
 }
 
 // EmailInput defines input for the unified email tool.
 type EmailInput struct {
-	Resource string `json:"resource" jsonschema:"required,Resource type: list, sequence, template, enrollment, entry_rule, or queue"`
+	Resource string `json:"resource" jsonschema:"required,Resource type: list, sequence, template, translation, enrollment, entry_rule, or queue"`
 	Action   string `json:"action" jsonschema:"required,Action to perform"`
 
 	// Common
@@ -102,6 +103,9 @@ type EmailInput struct {
 	PlainText  string `json:"plain_text,omitempty" jsonschema:"Plain text version (template)"`
 	Position   int    `json:"position,omitempty" jsonschema:"Position in sequence (1-based)"`
 	DelayHours int    `json:"delay_hours,omitempty" jsonschema:"Hours after previous email (or trigger for position 1)"`
+
+	// Translation fields (with subject, html_body, plain_text and language)
+	TemplateID string `json:"template_id,omitempty" jsonschema:"The template (sequence step) whose translations to set, list, get or delete (translation)"`
 
 	// Pagination fields for list.subscribers
 	Page     int    `json:"page,omitempty" jsonschema:"Page number (default: 1)"`
@@ -134,6 +138,7 @@ Resources:
 - list: Email lists for grouping subscribers
 - sequence: Automated drip campaigns attached to lists
 - template: Individual emails within a sequence
+- translation: A template's translations, one per language. A contact gets the translation for their language (pt-BR, else pt), else the template itself (the original); a missing translation never stops a send
 - enrollment: Manage contact sequence enrollments
 - entry_rule: Automatic enrollment rules for sequences: start a sequence for a contact when a list subscription becomes active (list_join), another sequence is finished (sequence_complete) or a tag is added (tag_added)
 - queue: Pending/scheduled emails
@@ -167,6 +172,13 @@ TEMPLATE RESOURCE:
 - template.update: Update an email (requires: id)
 - template.delete: Delete an email (requires: id)
 
+TRANSLATION RESOURCE:
+- translation.set: Save a template's translation in a language, replacing the one there (requires: template_id, language, subject, html_body; for a text-only template such as an outreach step, plain_text in place of html_body)
+- translation.list: List a template's translations, each with stale: true when the original changed after it was made (requires: template_id)
+- translation.get: Get one translation (requires: template_id, language)
+- translation.delete: Delete one translation (requires: template_id, language)
+A stale translation still sends until it is replaced: set it again from the changed original. template.get lists the translations with their stale flag.
+
 ENROLLMENT RESOURCE:
 - enrollment.enroll: Enroll contact in an active sequence and queue its first email (requires: sequence_id, and contact_id or email; optional: variables, language)
 - enrollment.unenroll: Remove contact from sequence (requires: sequence_id, contact_id)
@@ -191,6 +203,8 @@ Examples:
   email(resource: list, action: export, id: "1", status: "active")
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid", variables: {"plan": "pro"}, language: "es")
+  email(resource: translation, action: set, template_id: "uuid", language: "es", subject: "Bienvenido", html_body: "<p>Hola {{first_name}}</p>")
+  email(resource: translation, action: list, template_id: "uuid")
   email(resource: enrollment, action: list, contact_id: "uuid")
   email(resource: entry_rule, action: create, sequence_id: "uuid", trigger_type: "list_join", source_id: "1")
   email(resource: queue, action: list, status: "pending")`,
@@ -203,7 +217,7 @@ func emailHandler(toolCtx *mcpctx.ToolContext) func(ctx context.Context, req *mc
 		validActions, ok := emailActions[input.Resource]
 		if !ok {
 			return nil, nil, mcpctx.NewValidationError(
-				fmt.Sprintf("invalid resource '%s', must be: list, sequence, template, enrollment, entry_rule, or queue", input.Resource),
+				fmt.Sprintf("invalid resource '%s', must be: list, sequence, template, translation, enrollment, entry_rule, or queue", input.Resource),
 				"resource")
 		}
 
@@ -222,6 +236,8 @@ func emailHandler(toolCtx *mcpctx.ToolContext) func(ctx context.Context, req *mc
 			return handleSequence(ctx, toolCtx, input)
 		case "template":
 			return handleTemplate(ctx, toolCtx, input)
+		case "translation":
+			return handleTranslation(ctx, toolCtx, input)
 		case "enrollment":
 			return handleEnrollment(ctx, toolCtx, input)
 		case "entry_rule":
@@ -1218,14 +1234,16 @@ type TemplateCreateOutput struct {
 
 // TemplateGetOutput defines output for template.get.
 type TemplateGetOutput struct {
-	ID         string `json:"id"`
-	SequenceID string `json:"sequence_id"`
-	Position   int    `json:"position"`
-	Subject    string `json:"subject"`
-	HTMLBody   string `json:"html_body"`
-	PlainText  string `json:"plain_text,omitempty"`
-	DelayHours int    `json:"delay_hours"`
-	Active     bool   `json:"active"`
+	ID            string               `json:"id"`
+	SequenceID    string               `json:"sequence_id"`
+	Position      int                  `json:"position"`
+	Subject       string               `json:"subject"`
+	HTMLBody      string               `json:"html_body"`
+	PlainText     string               `json:"plain_text,omitempty"`
+	DelayHours    int                  `json:"delay_hours"`
+	Active        bool                 `json:"active"`
+	MasterVersion string               `json:"master_version"`
+	Translations  []TranslationSummary `json:"translations"`
 }
 
 // TemplateUpdateOutput defines output for template.update.
@@ -1381,16 +1399,44 @@ func handleTemplateGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", input.ID))
 	}
 
+	master := email.StepContent(template)
 	return nil, TemplateGetOutput{
-		ID:         template.ID,
-		SequenceID: template.SequenceID.String,
-		Position:   int(template.Position),
-		Subject:    template.Subject,
-		HTMLBody:   template.HtmlBody,
-		PlainText:  template.PlainText.String,
-		DelayHours: int(template.DelayHours),
-		Active:     int64ToBool(template.IsActive),
+		ID:            template.ID,
+		SequenceID:    template.SequenceID.String,
+		Position:      int(template.Position),
+		Subject:       template.Subject,
+		HTMLBody:      template.HtmlBody,
+		PlainText:     template.PlainText.String,
+		DelayHours:    int(template.DelayHours),
+		Active:        int64ToBool(template.IsActive),
+		MasterVersion: master.Version(),
+		Translations:  translationSummaries(ctx, toolCtx, email.StepTranslation, template.ID, master),
 	}, nil
+}
+
+// handleTranslation runs a translation action on a template of the brand.
+func handleTranslation(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
+		return nil, nil, err
+	}
+	id := input.TemplateID
+	if id == "" {
+		id = input.ID
+	}
+	if strings.TrimSpace(id) == "" {
+		return nil, nil, mcpctx.NewValidationError("template_id is required: the template (sequence step) the translation is of", "template_id")
+	}
+	template, err := toolCtx.DB().GetTemplateByID(ctx, id)
+	if err != nil || !template.SequenceID.Valid {
+		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", id))
+	}
+	if seq, err := toolCtx.DB().GetSequenceByID(ctx, template.SequenceID.String); err != nil || seq.OrgID.String != toolCtx.BrandID(ctx) {
+		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("template %s not found", id))
+	}
+	out, err := translationAction(ctx, toolCtx, email.StepTranslation, input.Action, id, email.StepContent(template), email.Translation{
+		Language: input.Language, Subject: input.Subject, HTMLBody: input.HTMLBody, PlainText: input.PlainText,
+	})
+	return nil, out, err
 }
 
 func handleTemplateUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {

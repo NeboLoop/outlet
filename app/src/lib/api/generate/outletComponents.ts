@@ -1265,6 +1265,16 @@ export interface ListTransactionalEmailsResponse {
 	total: number
 }
 
+export interface ListTranslationsRequest {
+}
+export interface ListTranslationsRequestParams {
+}
+
+export interface ListTranslationsResponse {
+	master_version: string // the original's version now
+	translations: Array<TranslationInfo>
+}
+
 export interface ListValidationJobsRequest {
 }
 export interface ListValidationJobsRequestParams {
@@ -2392,6 +2402,7 @@ export interface SendEmailRequest {
 	list_slug?: string // Marketing only, and required for it: the list the recipient subscribed to. Sent only to an active subscriber, with an unsubscribe link
 	track_opens?: boolean // Add an open pixel
 	track_clicks?: boolean // Send links through click tracking
+	language?: string // With template_slug: the translation to send (BCP 47: es, pt-BR); default the recipient contact's language
 }
 
 export interface SendEmailResponse {
@@ -2532,6 +2543,14 @@ export interface SequenceStatsResponse {
 	unsubscribed: number
 	emails_sent: number
 	emails_pending: number
+}
+
+export interface SetTranslationRequest {
+	subject?: string
+	html_body?: string
+	plain_text?: string
+}
+export interface SetTranslationRequestParams {
 }
 
 export interface SetupStatusResponse {
@@ -2712,6 +2731,21 @@ export interface TransactionalStatsResponse {
 	clicked: number
 	bounced: number
 	failed: number
+}
+
+export interface TranslationInfo {
+	language: string
+	subject: string
+	html_body: string
+	plain_text: string
+	source_version: string
+	stale: boolean
+	updated_at: string
+}
+
+export interface TranslationRequest {
+}
+export interface TranslationRequestParams {
 }
 
 export interface UnenrollSequenceRequest {

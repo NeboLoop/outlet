@@ -187,8 +187,11 @@ func (s *SequenceService) SendConfirmationEmail(ctx context.Context, contactID s
 		Email:             contact.Email,
 		VerificationToken: verificationToken,
 	}
-	htmlBody := s.processTemplateVariables(confirmationTemplate.HtmlBody, tplCtx, true)
-	subject := s.processTemplateVariables(confirmationTemplate.Subject, tplCtx, false)
+	content := Localize(ctx, s.db, StepTranslation, confirmationTemplate.ID, contact.Email, contact.Language, Content{
+		Subject: confirmationTemplate.Subject, HTML: confirmationTemplate.HtmlBody, Text: confirmationTemplate.PlainText.String,
+	})
+	htmlBody := s.processTemplateVariables(content.HTML, tplCtx, true)
+	subject := s.processTemplateVariables(content.Subject, tplCtx, false)
 
 	// Confirmation emails don't get link tracking (we want them to click the raw confirmation URL)
 	// Also, confirmation templates use template_type='confirmation' which uses raw HTML from DB
@@ -475,8 +478,9 @@ func (s *SequenceService) ProcessPendingEmails(ctx context.Context, batchSize in
 // renderQueued builds a queued sequence email's subject and HTML. The content
 // goes into the template's design, or when it has none the built-in layout its
 // template_type names ('simple' footer, 'branded' header and footer, 'none'
-// raw), through ApplyDesign as campaigns do. Merge tags are then filled in
-// the whole email and its links rewritten for click tracking.
+// raw), through ApplyDesign as campaigns do. The content is the contact's
+// translation of the step, else the master (Localize). Merge tags are then
+// filled in the whole email and its links rewritten for click tracking.
 func (s *SequenceService) renderQueued(ctx context.Context, email db.GetPendingEmailsRow) (subject, htmlBody string) {
 	tplCtx := TemplateContext{
 		Name:          email.Name,
@@ -494,16 +498,18 @@ func (s *SequenceService) renderQueued(ctx context.Context, email db.GetPendingE
 		}
 	}
 
+	content := Localize(ctx, s.db, StepTranslation, email.TemplateID.String, email.Email, email.Language, Content{Subject: email.Subject, HTML: email.HtmlBody})
+
 	design := email.DesignHtml
 	if design == "" {
 		isTransactional := email.IsTransactional.Valid && email.IsTransactional.Int64 == 1
 		design = s.builtinLayout(email.TemplateType.String, isTransactional, email.TrackingToken.String)
 	}
-	htmlBody = s.processTemplateVariables(ApplyDesign(design, email.HtmlBody), tplCtx, true)
+	htmlBody = s.processTemplateVariables(ApplyDesign(design, content.HTML), tplCtx, true)
 	if email.TrackingToken.Valid && email.TrackingToken.String != "" {
 		htmlBody = s.rewriteLinksForTracking(htmlBody, email.TrackingToken.String)
 	}
-	return s.processTemplateVariables(email.Subject, tplCtx, false), htmlBody
+	return s.processTemplateVariables(content.Subject, tplCtx, false), htmlBody
 }
 
 // builtinLayout is the design a sequence email without one of its own gets,

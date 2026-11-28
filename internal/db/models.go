@@ -421,6 +421,17 @@ type EmailTemplate struct {
 	CreatedAt       sql.NullString `json:"created_at"`
 }
 
+type EmailTemplateTranslation struct {
+	TemplateID    string `json:"template_id"`
+	Language      string `json:"language"`
+	Subject       string `json:"subject"`
+	HtmlBody      string `json:"html_body"`
+	PlainText     string `json:"plain_text"`
+	SourceVersion string `json:"source_version"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
 type EmailValidation struct {
 	ID            string         `json:"id"`
 	OrgID         string         `json:"org_id"`
@@ -849,6 +860,17 @@ type TransactionalEmail struct {
 	IsActive    sql.NullInt64  `json:"is_active"`
 	CreatedAt   sql.NullString `json:"created_at"`
 	UpdatedAt   sql.NullString `json:"updated_at"`
+}
+
+type TransactionalEmailTranslation struct {
+	TemplateID    string `json:"template_id"`
+	Language      string `json:"language"`
+	Subject       string `json:"subject"`
+	HtmlBody      string `json:"html_body"`
+	PlainText     string `json:"plain_text"`
+	SourceVersion string `json:"source_version"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 type TransactionalSend struct {

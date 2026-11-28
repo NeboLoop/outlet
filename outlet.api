@@ -653,6 +653,42 @@ type (
 	DeleteTemplateRequest {
 		Id string `path:"id"`
 	}
+	// A translation of a sequence step or a transactional email. The step or
+	// email itself is the original: a contact gets the translation for their
+	// language (pt-BR, else pt), else the original. source_version is the
+	// version of the original it was made from; stale is true once the
+	// original changed, and a stale translation still sends until replaced.
+	TranslationInfo {
+		Language      string `json:"language"`
+		Subject       string `json:"subject"`
+		HtmlBody      string `json:"html_body"`
+		PlainText     string `json:"plain_text"`
+		SourceVersion string `json:"source_version"`
+		Stale         bool   `json:"stale"`
+		UpdatedAt     string `json:"updated_at"`
+	}
+	ListTranslationsRequest {
+		Id string `path:"id"` // step (template) or transactional email ID
+	}
+	ListTranslationsResponse {
+		MasterVersion string            `json:"master_version"` // the original's version now
+		Translations  []TranslationInfo `json:"translations"`
+	}
+	TranslationRequest {
+		Id       string `path:"id"`
+		Language string `path:"language"` // BCP 47 tag: es, pt-BR
+	}
+	// Saves the translation in this language, replacing the one there, as
+	// made from the original as it is now. It carries each part the original
+	// sends: the subject, and the HTML (or the plain text when the original
+	// is text only, as an outreach step is)
+	SetTranslationRequest {
+		Id        string `path:"id"`
+		Language  string `path:"language"` // BCP 47 tag: es, pt-BR
+		Subject   string `json:"subject,optional"`
+		HtmlBody  string `json:"html_body,optional"`
+		PlainText string `json:"plain_text,optional"`
+	}
 	// ========== Email Designs (Global Templates) ==========
 	EmailDesignInfo {
 		Id          string `json:"id"`
@@ -1124,6 +1160,7 @@ type (
 		ListSlug     string            `json:"list_slug,optional"` // Marketing only, and required for it: the list the recipient subscribed to. Sent only to an active subscriber, with an unsubscribe link
 		TrackOpens   bool              `json:"track_opens,optional"` // Add an open pixel
 		TrackClicks  bool              `json:"track_clicks,optional"` // Send links through click tracking
+		Language     string            `json:"language,optional"` // With template_slug: the translation to send (BCP 47: es, pt-BR); default the recipient contact's language
 	}
 	SendEmailResponse {
 		Success   bool   `json:"success"`
@@ -3054,6 +3091,19 @@ service outlet {
 	@handler DeleteTemplate
 	delete /templates/:id (DeleteTemplateRequest) returns (Response)
 
+	// Translations of a sequence step
+	@handler ListStepTranslations
+	get /templates/:id/translations (ListTranslationsRequest) returns (ListTranslationsResponse)
+
+	@handler GetStepTranslation
+	get /templates/:id/translations/:language (TranslationRequest) returns (TranslationInfo)
+
+	@handler SetStepTranslation
+	put /templates/:id/translations/:language (SetTranslationRequest) returns (TranslationInfo)
+
+	@handler DeleteStepTranslation
+	delete /templates/:id/translations/:language (TranslationRequest) returns (Response)
+
 	@handler ListEmailQueue
 	get /email-queue (EmailQueueListRequest) returns (EmailQueueListResponse)
 
@@ -3144,6 +3194,19 @@ service outlet {
 
 	@handler GetTransactionalEmailStats
 	get /transactional-emails/:id/stats (GetTransactionalEmailRequest) returns (TransactionalStatsResponse)
+
+	// Translations of a transactional email
+	@handler ListTransactionalTranslations
+	get /transactional-emails/:id/translations (ListTranslationsRequest) returns (ListTranslationsResponse)
+
+	@handler GetTransactionalTranslation
+	get /transactional-emails/:id/translations/:language (TranslationRequest) returns (TranslationInfo)
+
+	@handler SetTransactionalTranslation
+	put /transactional-emails/:id/translations/:language (SetTranslationRequest) returns (TranslationInfo)
+
+	@handler DeleteTransactionalTranslation
+	delete /transactional-emails/:id/translations/:language (TranslationRequest) returns (Response)
 
 	@doc "Send a test transactional email as the signed-in member, through the same send as the SDK route"
 	@handler SendTransactionalTest

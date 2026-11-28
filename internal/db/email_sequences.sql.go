@@ -809,7 +809,7 @@ func (q *Queries) GetNextTemplate(ctx context.Context, arg GetNextTemplateParams
 const getPendingEmails = `-- name: GetPendingEmails :many
 SELECT eq.id, eq.contact_id, eq.template_id, eq.scheduled_for, eq.status, eq.tracking_token,
        et.subject, et.html_body, et.template_type, et.is_transactional,
-       c.email, c.name,
+       c.email, c.name, c.language,
        CAST(COALESCE(es.org_id, c.org_id, '') AS TEXT) AS org_id,
        CAST(COALESCE(d.html_body, '') AS TEXT) AS design_html
 FROM email_queue eq
@@ -834,6 +834,7 @@ type GetPendingEmailsRow struct {
 	IsTransactional sql.NullInt64  `json:"is_transactional"`
 	Email           string         `json:"email"`
 	Name            string         `json:"name"`
+	Language        string         `json:"language"`
 	OrgID           string         `json:"org_id"`
 	DesignHtml      string         `json:"design_html"`
 }
@@ -861,6 +862,7 @@ func (q *Queries) GetPendingEmails(ctx context.Context, claimToken sql.NullStrin
 			&i.IsTransactional,
 			&i.Email,
 			&i.Name,
+			&i.Language,
 			&i.OrgID,
 			&i.DesignHtml,
 		); err != nil {

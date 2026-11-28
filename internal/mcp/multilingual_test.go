@@ -112,3 +112,123 @@ func TestMCP_EnrollmentEnrollKeepsVariables(t *testing.T) {
 	assert.Equal(t, "it", lang)
 	assert.Equal(t, 1, queued)
 }
+
+// step adds a sequence of alpha with one step, t1.
+func (f *mcpFixture) step() {
+	f.exec(`INSERT INTO email_sequences (id, org_id, slug, name, trigger_event, is_active) VALUES ('seq', 'alpha-id', 'welcome', 'Welcome', 'manual', 1)`)
+	f.exec(`INSERT INTO email_templates (id, org_id, sequence_id, position, subject, html_body) VALUES ('t1', 'alpha-id', 'seq', 1, 'Welcome', '<p>Hello</p>')`)
+}
+
+type translationOut struct {
+	ID            string
+	MasterVersion string `json:"master_version"`
+	Language      string
+	Subject       string
+	Stale         bool
+	Translations  []struct {
+		Language string
+		Stale    bool
+	}
+}
+
+func TestMCP_TranslationSet(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	var out translationOut
+	f.ok("email", map[string]any{"resource": "translation", "action": "set", "template_id": "t1", "language": "pt_br", "subject": "Bem-vindo", "html_body": "<p>Olá</p>"}, &out)
+	assert.Equal(t, "pt-BR", out.Language)
+	assert.False(t, out.Stale)
+	assert.NotEmpty(t, out.MasterVersion)
+
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "translation", "action": "set", "template_id": "t1", "language": "es", "subject": "Hola"})
+	assert.True(t, isErr)
+	assert.Contains(t, text, "html_body")
+}
+
+func TestMCP_TranslationList(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	f.ok("email", map[string]any{"resource": "translation", "action": "set", "template_id": "t1", "language": "es", "subject": "Bienvenido", "html_body": "<p>Hola</p>"}, nil)
+	// The original changes after the translation was made.
+	f.ok("email", map[string]any{"resource": "template", "action": "update", "id": "t1", "subject": "Welcome aboard"}, nil)
+
+	var out translationOut
+	f.ok("email", map[string]any{"resource": "translation", "action": "list", "template_id": "t1"}, &out)
+	require.Len(t, out.Translations, 1)
+	assert.Equal(t, "es", out.Translations[0].Language)
+	assert.True(t, out.Translations[0].Stale)
+
+	var got translationOut
+	f.ok("email", map[string]any{"resource": "template", "action": "get", "id": "t1"}, &got)
+	require.Len(t, got.Translations, 1)
+	assert.True(t, got.Translations[0].Stale, "template.get shows the stale flag")
+}
+
+func TestMCP_TranslationGet(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	f.ok("email", map[string]any{"resource": "translation", "action": "set", "template_id": "t1", "language": "es", "subject": "Bienvenido", "html_body": "<p>Hola</p>"}, nil)
+	var out translationOut
+	f.ok("email", map[string]any{"resource": "translation", "action": "get", "template_id": "t1", "language": "es"}, &out)
+	assert.Equal(t, "Bienvenido", out.Subject)
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "translation", "action": "get", "template_id": "t1", "language": "de"})
+	assert.True(t, isErr)
+	assert.Contains(t, text, "no translation")
+}
+
+func TestMCP_TranslationDelete(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	f.ok("email", map[string]any{"resource": "translation", "action": "set", "template_id": "t1", "language": "es", "subject": "Bienvenido", "html_body": "<p>Hola</p>"}, nil)
+	f.ok("email", map[string]any{"resource": "translation", "action": "delete", "template_id": "t1", "language": "es"}, nil)
+	var out translationOut
+	f.ok("email", map[string]any{"resource": "translation", "action": "list", "template_id": "t1"}, &out)
+	assert.Empty(t, out.Translations)
+}
+
+// receipt adds a transactional email of alpha, rcpt.
+func (f *mcpFixture) receipt() {
+	f.exec(`INSERT INTO transactional_emails (id, org_id, name, slug, subject, html_body) VALUES ('rcpt', 'alpha-id', 'Receipt', 'receipt', 'Your receipt', '<p>Thanks</p>')`)
+}
+
+func TestMCP_TransactionalSetTranslation(t *testing.T) {
+	f := alpha(t)
+	f.receipt()
+	var out translationOut
+	f.ok("transactional", map[string]any{"action": "set_translation", "id": "rcpt", "language": "es", "subject": "Tu recibo", "html_body": "<p>Gracias</p>"}, &out)
+	assert.Equal(t, "es", out.Language)
+	assert.False(t, out.Stale)
+}
+
+func TestMCP_TransactionalListTranslations(t *testing.T) {
+	f := alpha(t)
+	f.receipt()
+	f.ok("transactional", map[string]any{"action": "set_translation", "id": "rcpt", "language": "es", "subject": "Tu recibo", "html_body": "<p>Gracias</p>"}, nil)
+	f.ok("transactional", map[string]any{"action": "update", "id": "rcpt", "html_body": "<p>Thank you</p>"}, nil)
+	var out translationOut
+	f.ok("transactional", map[string]any{"action": "list_translations", "id": "rcpt"}, &out)
+	require.Len(t, out.Translations, 1)
+	assert.True(t, out.Translations[0].Stale)
+	var got translationOut
+	f.ok("transactional", map[string]any{"action": "get", "id": "rcpt"}, &got)
+	require.Len(t, got.Translations, 1)
+	assert.True(t, got.Translations[0].Stale)
+}
+
+func TestMCP_TransactionalGetTranslation(t *testing.T) {
+	f := alpha(t)
+	f.receipt()
+	f.ok("transactional", map[string]any{"action": "set_translation", "id": "rcpt", "language": "es", "subject": "Tu recibo", "html_body": "<p>Gracias</p>"}, nil)
+	var out translationOut
+	f.ok("transactional", map[string]any{"action": "get_translation", "id": "rcpt", "language": "es"}, &out)
+	assert.Equal(t, "Tu recibo", out.Subject)
+}
+
+func TestMCP_TransactionalDeleteTranslation(t *testing.T) {
+	f := alpha(t)
+	f.receipt()
+	f.ok("transactional", map[string]any{"action": "set_translation", "id": "rcpt", "language": "es", "subject": "Tu recibo", "html_body": "<p>Gracias</p>"}, nil)
+	f.ok("transactional", map[string]any{"action": "delete_translation", "id": "rcpt", "language": "es"}, nil)
+	_, isErr := f.call("mike", "s1", "transactional", map[string]any{"action": "get_translation", "id": "rcpt", "language": "es"})
+	assert.True(t, isErr)
+}
