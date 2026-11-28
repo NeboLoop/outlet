@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -40,9 +41,35 @@ func (l *CreateCustomFieldLogic) CreateCustomField(req *types.CreateCustomFieldR
 	if _, err := access.RequireOwner(l.ctx, l.svcCtx.DB, access.List, strconv.FormatInt(listID, 10), access.Member); err != nil {
 		return nil, err
 	}
+	return CreateCustomField(l.ctx, l.svcCtx.DB, req)
+}
 
-	// Normalize field key to lowercase with underscores
-	fieldKey := strings.ToLower(strings.ReplaceAll(req.FieldKey, " ", "_"))
+// CreateCustomField runs for a list whose brand the caller already checked: the
+// admin route's signed-in person, or the MCP's email(resource: list, action: add_field).
+func CreateCustomField(ctx context.Context, store *db.Store, req *types.CreateCustomFieldRequest) (*types.CustomFieldInfo, error) {
+	log := logx.WithContext(ctx)
+	listID, err := strconv.ParseInt(req.ListId, 10, 64)
+	if err != nil {
+		return nil, errorx.NewBadRequestError("Invalid list ID.")
+	}
+
+	// Normalize field key to lowercase with underscores; with no key, the name makes it
+	fieldKey := strings.TrimSpace(req.FieldKey)
+	if fieldKey == "" {
+		fieldKey = strings.TrimSpace(req.Name)
+	}
+	if fieldKey == "" {
+		return nil, errorx.NewBadRequestError("A custom field needs a field_key (the merge tag, such as plan for {{plan}}) or a name.")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = fieldKey
+	}
+	fieldType := req.FieldType
+	if fieldType == "" {
+		fieldType = "text"
+	}
+	fieldKey = strings.ToLower(strings.ReplaceAll(fieldKey, " ", "_"))
 	fieldKey = strings.ReplaceAll(fieldKey, "-", "_")
 
 	// Serialize options to JSON if present
@@ -50,7 +77,7 @@ func (l *CreateCustomFieldLogic) CreateCustomField(req *types.CreateCustomFieldR
 	if len(req.Options) > 0 {
 		optionsData, err := json.Marshal(req.Options)
 		if err != nil {
-			l.Errorf("Failed to marshal options: %v", err)
+			log.Errorf("Failed to marshal options: %v", err)
 			return nil, err
 		}
 		optionsJSON = sql.NullString{String: string(optionsData), Valid: true}
@@ -61,12 +88,12 @@ func (l *CreateCustomFieldLogic) CreateCustomField(req *types.CreateCustomFieldR
 		required = 1
 	}
 
-	field, err := l.svcCtx.DB.CreateCustomField(l.ctx, db.CreateCustomFieldParams{
+	field, err := store.CreateCustomField(ctx, db.CreateCustomFieldParams{
 		ID:           uuid.New().String(),
 		ListID:       listID,
-		Name:         req.Name,
+		Name:         name,
 		FieldKey:     fieldKey,
-		FieldType:    req.FieldType,
+		FieldType:    fieldType,
 		Options:      optionsJSON,
 		Required:     required,
 		DefaultValue: sql.NullString{String: req.DefaultValue, Valid: req.DefaultValue != ""},
@@ -74,7 +101,7 @@ func (l *CreateCustomFieldLogic) CreateCustomField(req *types.CreateCustomFieldR
 		SortOrder:    int64(req.SortOrder),
 	})
 	if err != nil {
-		l.Errorf("Failed to create custom field: %v", err)
+		log.Errorf("Failed to create custom field: %v", err)
 		return nil, err
 	}
 
