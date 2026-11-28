@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.png">
-    <title>Unsubscribed | {{.OrgName}}</title>
+    <title>{{.T.DoneTitle}} | {{.OrgName}}</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         :root {
@@ -90,15 +90,12 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
             </div>
-            <h1>Unsubscribed</h1>
-            <p class="message">
-                <span class="email">{{.Email}}</span> has been unsubscribed from <strong>{{.ListName}}</strong>.
-                You will no longer receive emails from this list.
-            </p>
+            <h1>{{.T.DoneTitle}}</h1>
+            <p class="message">{{.Done}}</p>
         </div>
 
         <div class="footer">
-            Powered by <a href="https://outlet.sh" target="_blank">Outlet.sh</a>
+            {{.T.Powered}} <a href="https://outlet.sh" target="_blank">Outlet.sh</a>
         </div>
     </div>
 </body>
