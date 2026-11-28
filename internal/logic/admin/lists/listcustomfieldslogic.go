@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/outlet-sh/outlet/internal/access"
+	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
 
@@ -36,10 +38,19 @@ func (l *ListCustomFieldsLogic) ListCustomFields(req *types.ListCustomFieldsRequ
 	if _, err := access.RequireOwner(l.ctx, l.svcCtx.DB, access.List, strconv.FormatInt(listID, 10), access.Member); err != nil {
 		return nil, err
 	}
+	return ListCustomFields(l.ctx, l.svcCtx.DB, req)
+}
 
-	fields, err := l.svcCtx.DB.ListCustomFieldsByList(l.ctx, listID)
+// ListCustomFields runs for a list whose brand the caller already checked: the
+// admin route's signed-in person, or the MCP's email(resource: list, action: fields).
+func ListCustomFields(ctx context.Context, store *db.Store, req *types.ListCustomFieldsRequest) (*types.ListCustomFieldsResponse, error) {
+	listID, err := strconv.ParseInt(req.ListId, 10, 64)
 	if err != nil {
-		l.Errorf("Failed to list custom fields for list %d: %v", listID, err)
+		return nil, errorx.NewBadRequestError("Invalid list ID.")
+	}
+	fields, err := store.ListCustomFieldsByList(ctx, listID)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("Failed to list custom fields for list %d: %v", listID, err)
 		return nil, err
 	}
 

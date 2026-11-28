@@ -309,3 +309,82 @@ func TestMCP_TemplateTagCondition(t *testing.T) {
 	require.NoError(t, f.store.GetDB().QueryRow(`SELECT COUNT(*) FROM email_templates WHERE sequence_id = 'cold'`).Scan(&n))
 	assert.Zero(t, n, "nothing is created when the condition is refused")
 }
+
+// A client with a stale schema sends exit_tags as a string: a JSON array in a
+// string and a comma-separated string store the same list as an array.
+func TestMCP_SequenceExitTagsAsString(t *testing.T) {
+	f := alpha(t)
+	f.step()
+	var up struct {
+		ExitTags []string `json:"exit_tags"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "exit_tags": `["customer"]`}, &up)
+	assert.Equal(t, []string{"customer"}, up.ExitTags)
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "exit_tags": "customer, vip"}, &up)
+	assert.Equal(t, []string{"customer", "vip"}, up.ExitTags)
+	var got struct {
+		ExitTags []string `json:"exit_tags"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "get", "id": "seq"}, &got)
+	assert.Equal(t, []string{"customer", "vip"}, got.ExitTags)
+}
+
+// list.add_field, list.fields, list.update_field and list.delete_field define
+// a list's custom fields, which contact.update then saves values for.
+func TestMCP_ListCustomFields(t *testing.T) {
+	f := alpha(t)
+	list := f.list("alpha")
+	var added struct {
+		ID        string   `json:"id"`
+		FieldKey  string   `json:"field_key"`
+		Name      string   `json:"name"`
+		FieldType string   `json:"field_type"`
+		Options   []string `json:"options"`
+		Required  bool     `json:"required"`
+	}
+	f.ok("email", map[string]any{"resource": "list", "action": "add_field", "id": list, "field_key": "Plan Tier", "field_type": "dropdown", "options": "Free, Pro"}, &added)
+	assert.Equal(t, "plan_tier", added.FieldKey)
+	assert.Equal(t, "Plan Tier", added.Name, "the label defaults to the key as sent")
+	assert.Equal(t, []string{"Free", "Pro"}, added.Options)
+
+	f.ok("email", map[string]any{"resource": "list", "action": "add_field", "id": list, "name": "Seats"}, nil)
+
+	var fields struct {
+		Fields []struct {
+			ID        string `json:"id"`
+			FieldKey  string `json:"field_key"`
+			FieldType string `json:"field_type"`
+		} `json:"fields"`
+		Total int `json:"total"`
+	}
+	f.ok("email", map[string]any{"resource": "list", "action": "fields", "id": list}, &fields)
+	require.Equal(t, 2, fields.Total)
+	assert.Equal(t, "seats", fields.Fields[1].FieldKey)
+	assert.Equal(t, "text", fields.Fields[1].FieldType, "text is the default type")
+
+	var up struct {
+		Name     string `json:"name"`
+		FieldKey string `json:"field_key"`
+		Required bool   `json:"required"`
+	}
+	f.ok("email", map[string]any{"resource": "list", "action": "update_field", "id": list, "field_id": added.ID, "name": "Plan", "required": true}, &up)
+	assert.Equal(t, "Plan", up.Name)
+	assert.Equal(t, "plan_tier", up.FieldKey, "what is left out keeps its value")
+	assert.True(t, up.Required)
+
+	f.exec(`INSERT INTO contacts (id, org_id, name, email) VALUES ('ana', 'alpha-id', 'Ana', 'ana@example.com')`)
+	f.exec(`INSERT INTO list_subscribers (id, list_id, contact_id, status) VALUES ('sub', ?, 'ana', 'active')`, list)
+	var saved struct {
+		CustomFieldsSaved []string `json:"custom_fields_saved"`
+	}
+	f.ok("contact", map[string]any{"action": "update", "id": "ana", "custom_fields": map[string]any{"plan_tier": "Pro"}}, &saved)
+	assert.Equal(t, []string{"plan_tier"}, saved.CustomFieldsSaved)
+
+	f.ok("email", map[string]any{"resource": "list", "action": "delete_field", "id": list, "field_id": added.ID}, nil)
+	f.ok("email", map[string]any{"resource": "list", "action": "fields", "id": list}, &fields)
+	assert.Equal(t, 1, fields.Total)
+
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "list", "action": "update_field", "id": list})
+	assert.True(t, isErr)
+	assert.Contains(t, text, "field_id")
+}

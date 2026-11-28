@@ -13,6 +13,7 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	adminlists "github.com/outlet-sh/outlet/internal/logic/admin/lists"
 	sdksequences "github.com/outlet-sh/outlet/internal/logic/sdk/sequences"
 	"github.com/outlet-sh/outlet/internal/mcp/mcpctx"
 	"github.com/outlet-sh/outlet/internal/services/email"
@@ -65,7 +66,7 @@ func sameBrand(ctx context.Context, toolCtx *mcpctx.ToolContext, rec access.Reco
 
 // emailActions defines valid actions for each email resource.
 var emailActions = map[string][]string{
-	"list":        {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe", "export"},
+	"list":        {"create", "list", "get", "update", "delete", "stats", "subscribers", "subscribe", "unsubscribe", "export", "fields", "add_field", "update_field", "delete_field"},
 	"sequence":    {"create", "list", "get", "update", "delete", "stats"},
 	"template":    {"create", "list", "get", "update", "delete"},
 	"translation": {"set", "list", "get", "delete"}, // a template's translations, one per language
@@ -90,12 +91,22 @@ type EmailInput struct {
 	ConfirmationSubject string `json:"confirmation_subject,omitempty" jsonschema:"Custom subject for double opt-in confirmation email (list.update)"`
 	ConfirmationBody    string `json:"confirmation_body,omitempty" jsonschema:"Custom HTML body for double opt-in confirmation email. Use {{confirm_url}} for the confirmation link (list.update)"`
 
+	// List custom field fields (with id: the list, and name: the field's label)
+	FieldID      string     `json:"field_id,omitempty" jsonschema:"The custom field's ID, from list.fields (list.update_field, list.delete_field)"`
+	FieldKey     string     `json:"field_key,omitempty" jsonschema:"The custom field's key, its merge tag: plan for {{plan}}; lowercased, spaces and dashes become underscores; default: made from name (list.add_field, list.update_field)"`
+	FieldType    string     `json:"field_type,omitempty" jsonschema:"The custom field's type: text (default), number, date or dropdown (list.add_field, list.update_field)"`
+	Options      StringList `json:"options,omitempty" jsonschema:"A dropdown field's choices, such as [\"Free\", \"Pro\"] (list.add_field, list.update_field)"`
+	Required     *bool      `json:"required,omitempty" jsonschema:"Whether the signup form requires the custom field (list.add_field, list.update_field)"`
+	DefaultValue string     `json:"default_value,omitempty" jsonschema:"The custom field's value when a contact has none (list.add_field, list.update_field)"`
+	Placeholder  string     `json:"placeholder,omitempty" jsonschema:"Placeholder text for the custom field on the signup form (list.add_field, list.update_field)"`
+	SortOrder    *int       `json:"sort_order,omitempty" jsonschema:"Where the custom field shows among the list's fields, lowest first (list.add_field, list.update_field)"`
+
 	// Sequence fields
-	ListID       string   `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
-	TriggerEvent string   `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
-	SequenceType string   `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
-	Active       *bool    `json:"active,omitempty" jsonschema:"Whether resource is active"`
-	ExitTags     []string `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"]: when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
+	ListID       string     `json:"list_id,omitempty" jsonschema:"List ID to attach sequence to (sequence.create) or filter by (sequence.list)"`
+	TriggerEvent string     `json:"trigger_event,omitempty" jsonschema:"Event that starts sequence: signup (when a subscription to the list becomes active) or manual"`
+	SequenceType string     `json:"sequence_type,omitempty" jsonschema:"Type: lifecycle, promotional, transactional"`
+	Active       *bool      `json:"active,omitempty" jsonschema:"Whether resource is active"`
+	ExitTags     StringList `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"] (a comma-separated string works too): when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
 
 	// Template fields
 	SequenceID string `json:"sequence_id,omitempty" jsonschema:"Sequence ID (template.create, template.list, enrollment, entry_rule)"`
@@ -133,8 +144,9 @@ type EmailInput struct {
 // RegisterEmailTool registers the unified email tool.
 func RegisterEmailTool(server *mcp.Server, toolCtx *mcpctx.ToolContext) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name:  "email",
-		Title: "Email Management",
+		Name:        "email",
+		Title:       "Email Management",
+		InputSchema: inputSchema[EmailInput](),
 		Description: `Manage email lists, sequences, templates, enrollments, entry rules, and email queue.
 
 PREREQUISITE: You must first select a brand using brand(resource: brand, action: select).
@@ -161,6 +173,10 @@ LIST RESOURCE:
 - list.subscribe: Subscribe contact to list (requires: id, email; optional: language)
 - list.unsubscribe: Unsubscribe contact from list (requires: id, email)
 - list.export: Export subscribers as CSV: email, name, status, dates and custom fields (requires: id, optional: status, page_size up to 5000 rows (default 1000), cursor from the previous call's next_cursor)
+- list.fields: List the list's custom fields, each with its field_id and field_key (requires: id)
+- list.add_field: Define a custom field on the list; its field_key is the merge tag ({{plan}}) and the key contact.update custom_fields and list exports use (requires: id, and field_key or name; optional: name (the label, default: the key), field_type, options, required, default_value, placeholder, sort_order)
+- list.update_field: Change a custom field; what you leave out keeps its value (requires: id, field_id; optional: name, field_key, field_type, options, required, default_value, placeholder, sort_order)
+- list.delete_field: Delete a custom field and its saved values (requires: id, field_id)
 
 SEQUENCE RESOURCE:
 - sequence.create: Create a sequence (requires: name, list_id; optional: exit_tags)
@@ -207,6 +223,7 @@ Examples:
   email(resource: list, action: list, kind: "subscribers")
   email(resource: list, action: subscribe, id: "1", email: "user@example.com")
   email(resource: list, action: export, id: "1", status: "active")
+  email(resource: list, action: add_field, id: "1", field_key: "plan", name: "Plan", field_type: "dropdown", options: ["Free", "Pro"])
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
   email(resource: sequence, action: update, id: "uuid", exit_tags: ["customer"])
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid", variables: {"plan": "pro"}, language: "es")
@@ -370,8 +387,81 @@ func handleList(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInp
 		return handleListUnsubscribe(ctx, toolCtx, input)
 	case "export":
 		return handleListExport(ctx, toolCtx, input)
+	case "fields", "add_field", "update_field", "delete_field":
+		return handleListField(ctx, toolCtx, input)
 	}
 	return nil, nil, nil
+}
+
+// handleListField lists, defines, changes and deletes a list's custom
+// fields, as the admin route /lists/:listId/custom-fields does.
+func handleListField(ctx context.Context, toolCtx *mcpctx.ToolContext, input EmailInput) (*mcp.CallToolResult, any, error) {
+	if err := toolCtx.RequireBrand(ctx); err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(input.ID) == "" {
+		return nil, nil, mcpctx.NewValidationError("id (the list's ID) is required", "id")
+	}
+	if _, err := strconv.ParseInt(input.ID, 10, 64); err != nil {
+		return nil, nil, mcpctx.NewValidationError("id must be a list's ID", "id")
+	}
+	if err := sameBrand(ctx, toolCtx, access.List, input.ID, "list"); err != nil {
+		return nil, nil, err
+	}
+	if input.Action != "fields" && input.Action != "add_field" && strings.TrimSpace(input.FieldID) == "" {
+		return nil, nil, mcpctx.NewValidationError("field_id is required: the custom field's ID from list.fields", "field_id")
+	}
+
+	store := toolCtx.DB()
+	switch input.Action {
+	case "fields":
+		out, err := adminlists.ListCustomFields(ctx, store, &types.ListCustomFieldsRequest{ListId: input.ID})
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, out, nil
+	case "add_field":
+		sortOrder := 0
+		if input.SortOrder != nil {
+			sortOrder = *input.SortOrder
+		}
+		out, err := adminlists.CreateCustomField(ctx, store, &types.CreateCustomFieldRequest{
+			ListId:       input.ID,
+			Name:         input.Name,
+			FieldKey:     input.FieldKey,
+			FieldType:    input.FieldType,
+			Options:      input.Options,
+			Required:     input.Required != nil && *input.Required,
+			DefaultValue: input.DefaultValue,
+			Placeholder:  input.Placeholder,
+			SortOrder:    sortOrder,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, out, nil
+	case "update_field":
+		out, err := adminlists.UpdateCustomField(ctx, store, &types.UpdateCustomFieldRequest{
+			ListId:       input.ID,
+			FieldId:      input.FieldID,
+			Name:         input.Name,
+			FieldKey:     input.FieldKey,
+			FieldType:    input.FieldType,
+			Options:      input.Options,
+			Required:     input.Required,
+			DefaultValue: input.DefaultValue,
+			Placeholder:  input.Placeholder,
+			SortOrder:    input.SortOrder,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, out, nil
+	}
+	if err := adminlists.DeleteCustomField(ctx, store, &types.DeleteCustomFieldRequest{ListId: input.ID, FieldId: input.FieldID}); err != nil {
+		return nil, nil, err
+	}
+	return nil, DeleteOutput{Success: true, Message: fmt.Sprintf("Custom field %s deleted from list %s", input.FieldID, input.ID)}, nil
 }
 
 // ListExportOutput defines output for list.export.

@@ -29,8 +29,19 @@ func NewUpdateCustomFieldLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 }
 
 func (l *UpdateCustomFieldLogic) UpdateCustomField(req *types.UpdateCustomFieldRequest) (resp *types.CustomFieldInfo, err error) {
+	if _, err := access.RequireOwner(l.ctx, l.svcCtx.DB, access.List, req.ListId, access.Member); err != nil {
+		return nil, err
+	}
+	return UpdateCustomField(l.ctx, l.svcCtx.DB, req)
+}
+
+// UpdateCustomField runs for a list whose brand the caller already checked: the
+// admin route's signed-in person, or the MCP's email(resource: list, action: update_field).
+// Fields left empty (nil for required and sort_order) keep their values.
+func UpdateCustomField(ctx context.Context, store *db.Store, req *types.UpdateCustomFieldRequest) (*types.CustomFieldInfo, error) {
+	log := logx.WithContext(ctx)
 	// Get existing field to merge with updates
-	existing, err := requireCustomField(l.ctx, l.svcCtx, req.ListId, req.FieldId, access.Member)
+	existing, err := listCustomField(ctx, store, req.ListId, req.FieldId)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +67,7 @@ func (l *UpdateCustomFieldLogic) UpdateCustomField(req *types.UpdateCustomFieldR
 	if req.Options != nil {
 		optionsData, err := json.Marshal(req.Options)
 		if err != nil {
-			l.Errorf("Failed to marshal options: %v", err)
+			log.Errorf("Failed to marshal options: %v", err)
 			return nil, err
 		}
 		options = sql.NullString{String: string(optionsData), Valid: true}
@@ -86,7 +97,7 @@ func (l *UpdateCustomFieldLogic) UpdateCustomField(req *types.UpdateCustomFieldR
 		sortOrder = int64(*req.SortOrder)
 	}
 
-	field, err := l.svcCtx.DB.UpdateCustomField(l.ctx, db.UpdateCustomFieldParams{
+	field, err := store.UpdateCustomField(ctx, db.UpdateCustomFieldParams{
 		ID:           req.FieldId,
 		Name:         name,
 		FieldKey:     fieldKey,
@@ -98,7 +109,7 @@ func (l *UpdateCustomFieldLogic) UpdateCustomField(req *types.UpdateCustomFieldR
 		SortOrder:    sortOrder,
 	})
 	if err != nil {
-		l.Errorf("Failed to update custom field %s: %v", req.FieldId, err)
+		log.Errorf("Failed to update custom field %s: %v", req.FieldId, err)
 		return nil, err
 	}
 
