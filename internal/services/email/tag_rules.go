@@ -108,7 +108,7 @@ func (s *SequenceService) exitOnTag(ctx context.Context, contactID, tag string) 
 // none.
 var ErrOutreachCondition = errors.New("tag conditions are for steps of sequences other than outreach")
 
-// StepTagCondition is a tag condition ('' for none) as a step of a sequence
+// StepTagCondition is a tag condition (an empty tag for none) as a step of a sequence
 // of sequenceType keeps it, or ErrOutreachCondition.
 func StepTagCondition(sequenceType, sendIfTag, sendUnlessTag string) (ifTag, unlessTag string, err error) {
 	ifTag, unlessTag = strings.TrimSpace(sendIfTag), strings.TrimSpace(sendUnlessTag)
@@ -118,7 +118,7 @@ func StepTagCondition(sequenceType, sendIfTag, sendUnlessTag string) (ifTag, unl
 	return ifTag, unlessTag, nil
 }
 
-// SetStepTagCondition saves a step's tag condition ('' for none) and returns
+// SetStepTagCondition saves a step's tag condition (an empty tag for none) and returns
 // it as kept.
 func SetStepTagCondition(ctx context.Context, store *db.Store, stepID, sequenceType, sendIfTag, sendUnlessTag string) (ifTag, unlessTag string, err error) {
 	if ifTag, unlessTag, err = StepTagCondition(sequenceType, sendIfTag, sendUnlessTag); err != nil {
