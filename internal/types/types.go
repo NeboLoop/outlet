@@ -2256,7 +2256,7 @@ type SendCampaignTestRequest struct {
 type SendEmailRequest struct {
 	To           string            `json:"to"`                     // Email address
 	DisplayTo    []string          `json:"display_to,optional"`    // Addresses the To header shows ("a@b.com" or "Name <a@b.com>") when a group email is sent one recipient at a time. The email is delivered to "to" only. Default: shows "to"
-	DisplayCc    []string          `json:"display_cc,optional"`    // Addresses the Cc header shows; nothing is delivered to them. At most 50 shown addresses in all. For a Bcc recipient, leave "to" out of both lists and set display_to
+	DisplayCc    []string          `json:"display_cc,optional"`    // Addresses the Cc header shows; nothing is delivered to them. At most 50 shown addresses in all. For a Bcc recipient, leave "to" out of both lists and set display_to ([] when only Cc is shown: the email then has no To line)
 	TemplateSlug string            `json:"template_slug,optional"` // Use design template
 	Subject      string            `json:"subject,optional"`       // Required if no template
 	Body         string            `json:"body,optional"`          // HTML body, required if no template

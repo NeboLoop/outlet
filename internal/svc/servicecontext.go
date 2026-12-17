@@ -33,6 +33,7 @@ type ServiceContext struct {
 	Auth              rest.Middleware
 	APIKeyAuth        rest.Middleware
 	APIKeyMiddleware  *middleware.APIKeyMiddleware
+	LargeSend         rest.Middleware
 	AuthRateLimit     rest.Middleware
 	EmailService      *email.Service
 	Sequences         *email.SequenceService
@@ -175,6 +176,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Auth:              middleware.NewAuthMiddleware(c.Auth.AccessSecret, store).Handle,
 		APIKeyAuth:        apiKeyMiddleware.Handle,
 		APIKeyMiddleware:  apiKeyMiddleware,
+		LargeSend:         middleware.NewLargeSendMiddleware().Handle,
 		AuthRateLimit:     authRateLimiter.Handle,
 		EmailService:      emailService,
 		Sequences:         sequences,

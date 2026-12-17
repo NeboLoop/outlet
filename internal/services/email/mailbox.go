@@ -145,6 +145,10 @@ func smtpFailure(err error) error {
 // 3463's 5.3.4 or 5.2.3, or a 552 that says so (a bare 552 can also mean the
 // recipient's mailbox is full).
 func tooLargeReply(code int, text string) bool {
-	return strings.HasPrefix(text, "5.3.4") || strings.HasPrefix(text, "5.2.3") ||
-		code == 552 && strings.Contains(strings.ToLower(text), "size")
+	if strings.HasPrefix(text, "5.3.4") || strings.HasPrefix(text, "5.2.3") {
+		return true
+	}
+	text = strings.ToLower(text)
+	full := strings.HasPrefix(text, "5.2.2") || strings.Contains(text, "mailbox") || strings.Contains(text, "quota")
+	return code == 552 && !full && strings.Contains(text, "size")
 }

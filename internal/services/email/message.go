@@ -13,8 +13,12 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 // Message is one outbound email. Every email Outlet sends, transactional or
@@ -44,8 +48,10 @@ type Message struct {
 
 	// DisplayTo and DisplayCc set only what the To and Cc headers show, for a
 	// group email sent one recipient at a time; nothing is delivered to them.
-	// Without DisplayTo the To header shows To. A Bcc recipient's copy names
-	// To in neither.
+	// Without DisplayTo (nil) the To header shows To. An empty, non-nil
+	// DisplayTo beside a DisplayCc means the group has no To recipients, and
+	// the message then has no To header. A Bcc recipient's copy names To in
+	// neither.
 	DisplayTo []string
 	DisplayCc []string
 
@@ -110,7 +116,9 @@ const (
 	maxDisplayAddress = 512
 )
 
-// parseDisplayed validates the addresses a header shows, each as To is.
+// parseDisplayed validates the addresses a header shows, each as To is. Every
+// recipient's copy carries them, and no transport here uses SMTPUTF8, so they
+// are kept to ASCII: a domain in Punycode, and no other local part.
 func parseDisplayed(field string, values []string) ([]*mail.Address, error) {
 	if len(values) > maxDisplayed {
 		return nil, invalid("%s has %d addresses; To and Cc can show at most %d together", field, len(values), maxDisplayed)
@@ -123,6 +131,16 @@ func parseDisplayed(field string, values []string) ([]*mail.Address, error) {
 		addr, err := parseSingleAddress(field, v)
 		if err != nil {
 			return nil, err
+		}
+		if strings.ContainsFunc(addr.Address, func(r rune) bool { return r > unicode.MaxASCII }) {
+			local, domain, _ := cutAt(addr.Address)
+			if domain, err = idna.Lookup.ToASCII(domain); err != nil {
+				return nil, invalid("%s %q is not a valid email address", field, v)
+			}
+			addr.Address = local + "@" + domain
+			if strings.ContainsFunc(local, func(r rune) bool { return r > unicode.MaxASCII }) {
+				return nil, invalid("%s %q has characters before the @ that can't be shown in an email; use letters without accents, digits and symbols", field, v)
+			}
 		}
 		addrs = append(addrs, addr)
 	}
@@ -195,17 +213,24 @@ func (e envelope) build() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Without display_to, To shows one address.
-	if n := max(len(displayTo), 1) + len(displayCc); n > maxDisplayed {
-		return nil, invalid("To and Cc would show %d addresses; they can show at most %d together", n, maxDisplayed)
+	// To shows the recipient unless display_to says otherwise; an empty
+	// display_to beside a display_cc says To is empty.
+	noTo := m.DisplayTo != nil && len(displayTo) == 0 && len(displayCc) > 0
+	shown := len(displayTo) + len(displayCc)
+	if len(displayTo) == 0 && !noTo {
+		shown++
+	}
+	if shown > maxDisplayed {
+		return nil, invalid("To and Cc would show %d addresses; they can show at most %d together", shown, maxDisplayed)
 	}
 
 	var h bytes.Buffer
 	header := func(name, value string) { fmt.Fprintf(&h, "%s: %s\r\n", name, value) }
 	header("From", e.from.String())
-	if len(displayTo) > 0 {
+	switch {
+	case len(displayTo) > 0:
 		header("To", addressList("To", displayTo))
-	} else {
+	case !noTo:
 		header("To", e.to.String())
 	}
 	if len(displayCc) > 0 {
@@ -254,6 +279,7 @@ func (e envelope) build() ([]byte, error) {
 		header("Content-Transfer-Encoding", "quoted-printable")
 	}
 	h.WriteString("\r\n")
+	h.Grow(body.Len())
 	h.Write(body.Bytes())
 	return h.Bytes(), nil
 }
@@ -282,6 +308,14 @@ func writeBody(w *bytes.Buffer, m Message) (string, error) {
 		return "", err
 	}
 
+	// One allocation for the attachments, which can be megabytes: 57 bytes make
+	// a line of 78, and each part has its own headers.
+	size := 0
+	for _, a := range m.Attachments {
+		size += len(a.Content)/57*78 + 1024
+	}
+	w.Grow(size)
+
 	for _, a := range m.Attachments {
 		if strings.ContainsAny(a.Filename+a.ContentType, "\r\n\"") {
 			return "", invalid("attachment %q has an invalid name or type", a.Filename)
@@ -298,11 +332,11 @@ func writeBody(w *bytes.Buffer, m Message) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		enc := base64.StdEncoding.EncodeToString(a.Content)
-		// RFC 2045 caps base64 lines at 76 characters.
-		for i := 0; i < len(enc); i += 76 {
-			end := min(i+76, len(enc))
-			if _, err := io.WriteString(part, enc[i:end]+"\r\n"); err != nil {
+		// RFC 2045 caps base64 lines at 76 characters, which hold 57 bytes.
+		line := make([]byte, 0, 78)
+		for chunk := range slices.Chunk(a.Content, 57) {
+			line = append(base64.StdEncoding.AppendEncode(line[:0], chunk), "\r\n"...)
+			if _, err := part.Write(line); err != nil {
 				return "", err
 			}
 		}

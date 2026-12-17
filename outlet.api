@@ -1156,7 +1156,7 @@ type (
 	SendEmailRequest {
 		To           string            `json:"to"` // Email address
 		DisplayTo    []string          `json:"display_to,optional"` // Addresses the To header shows ("a@b.com" or "Name <a@b.com>") when a group email is sent one recipient at a time. The email is delivered to "to" only. Default: shows "to"
-		DisplayCc    []string          `json:"display_cc,optional"` // Addresses the Cc header shows; nothing is delivered to them. At most 50 shown addresses in all. For a Bcc recipient, leave "to" out of both lists and set display_to
+		DisplayCc    []string          `json:"display_cc,optional"` // Addresses the Cc header shows; nothing is delivered to them. At most 50 shown addresses in all. For a Bcc recipient, leave "to" out of both lists and set display_to ([] when only Cc is shown: the email then has no To line)
 		TemplateSlug string            `json:"template_slug,optional"` // Use design template
 		Subject      string            `json:"subject,optional"` // Required if no template
 		Body         string            `json:"body,optional"` // HTML body, required if no template
@@ -3416,11 +3416,12 @@ service outlet {
 // SDK Transactional Email API. A send carries its attachments as base64 in
 // the JSON, up to 8 MB: the most go-zero reads of a JSON body, and within
 // what SES takes once the message is built (10 MB). It has the time to
-// receive that and hand it to the mail server.
+// receive that and hand it to the mail server. LargeSend runs only a few
+// sends over 1 MB at once.
 @server (
 	group:      sdk/emails
 	prefix:     /sdk/v1/emails
-	middleware: APIKeyAuth
+	middleware: APIKeyAuth,LargeSend
 	maxBytes:   8388608
 	timeout:    120s
 )

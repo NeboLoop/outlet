@@ -108,6 +108,7 @@ func newAPI(t *testing.T) (*httptest.Server, *inbox, *sql.DB) {
 	handler.RegisterHandlers(server, &svc.ServiceContext{
 		DB: store, EmailService: email.NewService(store, nil),
 		APIKeyAuth: middleware.NewAPIKeyAuthMiddleware(store).Handle,
+		LargeSend:  middleware.NewLargeSendMiddleware().Handle,
 		Auth:       pass, AuthRateLimit: pass, NetworkAuth: pass,
 	})
 	s, err := rest.NewServerless(server)
@@ -153,6 +154,18 @@ func TestSendEmailRoute_ShowsTheGroupAndDeliversToOne(t *testing.T) {
 	var recorded string
 	require.NoError(t, conn.QueryRow(`SELECT group_concat(to_email) FROM transactional_sends`).Scan(&recorded))
 	assert.Equal(t, "hidden@secret.example", recorded)
+
+	// An empty display_to says the group has only Cc recipients; a null one
+	// is a missing one.
+	for value, want := range map[string]string{"[]": "", "null": "<b@x.example>"} {
+		_, out = post(t, api, "/sdk/v1/emails/", []byte(`{"to":"b@x.example","subject":"s","body":"x","display_to":`+value+`,"display_cc":["cy@z.example"]}`))
+		require.True(t, out.Success, out.Message)
+		assert.Equal(t, []string{"b@x.example"}, box.rcpts)
+		msg, err := mail.ReadMessage(bytes.NewReader(box.data))
+		require.NoError(t, err)
+		assert.Equal(t, want, msg.Header.Get("To"), value)
+		assert.Equal(t, "<cy@z.example>", msg.Header.Get("Cc"))
+	}
 
 	// Suppression keeps using "to".
 	_, out = post(t, api, "/sdk/v1/emails/", []byte(`{"to":"gone@x.example","subject":"s","body":"x","display_to":["ok@x.example"]}`))

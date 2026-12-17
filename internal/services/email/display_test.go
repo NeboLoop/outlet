@@ -71,11 +71,13 @@ func TestBuildDisplayHeaders(t *testing.T) {
 		to, cc         []string
 		wantTo, wantCc []string
 	}{
-		"both":            {[]string{"ana@x.example", "Bo <bo@y.example>"}, []string{"\"Doe, Jo\" <jo@z.example>"}, []string{"ana@x.example", "Bo bo@y.example"}, []string{"Doe, Jo jo@z.example"}},
-		"only to":         {[]string{"bo@y.example"}, nil, []string{"bo@y.example"}, nil},
-		"only cc":         {nil, []string{"bo@y.example"}, []string{"ana@x.example"}, []string{"bo@y.example"}},
-		"non-ASCII names": {[]string{"José Núñez <j@x.example>", "山田太郎 <y@x.example>"}, []string{long + " <z@x.example>"}, []string{"José Núñez j@x.example", "山田太郎 y@x.example"}, []string{long + " z@x.example"}},
-		"spaces in name":  {[]string{`"` + strings.Repeat("a   b ", 40) + `c" <s@x.example>`}, nil, []string{strings.Repeat("a   b ", 40) + "c s@x.example"}, nil},
+		"both":             {[]string{"ana@x.example", "Bo <bo@y.example>"}, []string{"\"Doe, Jo\" <jo@z.example>"}, []string{"ana@x.example", "Bo bo@y.example"}, []string{"Doe, Jo jo@z.example"}},
+		"only to":          {[]string{"bo@y.example"}, nil, []string{"bo@y.example"}, nil},
+		"only cc":          {nil, []string{"bo@y.example"}, []string{"ana@x.example"}, []string{"bo@y.example"}},
+		"cc, To empty":     {[]string{}, []string{"bo@y.example"}, nil, []string{"bo@y.example"}},
+		"non-ASCII domain": {[]string{"Jö <j@exämple.de>"}, []string{"k@BÜCHER.example"}, []string{"Jö j@xn--exmple-cua.de"}, []string{"k@xn--bcher-kva.example"}},
+		"non-ASCII names":  {[]string{"José Núñez <j@x.example>", "山田太郎 <y@x.example>"}, []string{long + " <z@x.example>"}, []string{"José Núñez j@x.example", "山田太郎 y@x.example"}, []string{long + " z@x.example"}},
+		"spaces in name":   {[]string{`"` + strings.Repeat("a   b ", 40) + `c" <s@x.example>`}, nil, []string{strings.Repeat("a   b ", 40) + "c s@x.example"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := envelopeFor(t, Message{To: "ana@x.example", Subject: "s", HTML: "x", DisplayTo: c.to, DisplayCc: c.cc}).build()
@@ -125,6 +127,7 @@ func TestBuildRejectsBadDisplayAddresses(t *testing.T) {
 	for _, v := range []string{
 		"a@x.example\r\nBcc: v@y.example", "Name\r\nBcc: v@y.example <a@x.example>", "a@x.example\n", "a@x.example\rX: y",
 		"a@x.example, b@y.example", "not-an-address", "", "Group: a@x.example, b@x.example;", strings.Repeat("a", 600) + " <a@x.example>",
+		"jörg@x.example", "a@exä_mple.example",
 	} {
 		for field, m := range map[string]Message{
 			"display_to": {DisplayTo: []string{"ok@x.example", v}},
@@ -142,6 +145,26 @@ func TestBuildRejectsBadDisplayAddresses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, parse(t, raw).Header.Get("Bcc"))
 	assert.NotContains(t, string(raw), "\r\nBcc")
+}
+
+// Attachments arrive whole, in base64 lines of at most 76 characters.
+func TestBuildAttachmentLines(t *testing.T) {
+	for _, n := range []int{0, 1, 56, 57, 58, 114, 5000} {
+		file := bytes.Repeat([]byte{0xfa, 0x17, 0x03, 0x9c}, n)[:n]
+		raw, err := envelopeFor(t, Message{To: "a@x.example", Subject: "s", HTML: "x", Attachments: []Attachment{{Filename: "a.bin", Content: file}}}).build()
+		require.NoError(t, err)
+		_, part, _ := strings.Cut(string(raw), "filename=a.bin\r\n")
+		_, part, _ = strings.Cut(part, "\r\n\r\n")
+		encoded, _, _ := strings.Cut(part, "\r\n--")
+		lines := strings.Split(strings.TrimSuffix(encoded, "\r\n"), "\r\n")
+		for i, line := range lines {
+			if i < len(lines)-1 {
+				assert.Len(t, line, 76)
+			}
+			assert.LessOrEqual(t, len(line), 76)
+		}
+		assert.Equal(t, base64.StdEncoding.EncodeToString(file), strings.Join(lines, ""), n)
+	}
 }
 
 // startSink runs an SMTP server that records what it receives.
@@ -310,6 +333,10 @@ func TestTooLargeForTheTransport(t *testing.T) {
 		{Code: 552, Msg: "message size exceeds maximum"}:           true,
 		{Code: 554, Msg: "5.2.3 Message too long"}:                 true,
 		{Code: 552, Msg: "5.2.2 Mailbox full"}:                     false,
+		{Code: 552, Msg: "5.2.2 Mailbox size limit exceeded"}:      false,
+		{Code: 552, Msg: "Mailbox size limit exceeded"}:            false,
+		{Code: 552, Msg: "5.2.2 storage size limit reached"}:       false,
+		{Code: 552, Msg: "user is over quota size"}:                false,
 		{Code: 550, Msg: "5.1.1 No such user"}:                     false,
 	} {
 		assert.Equal(t, want, errors.Is(smtpFailure(reply), ErrTooLarge), reply.Msg)
