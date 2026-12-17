@@ -46,6 +46,27 @@ Your developer sends a `POST` to `https://your-outlet-address/sdk/v1/emails` wit
 
 Without a template, send `subject` and `body` (HTML) instead. Other fields: `text_body`, `from_name`, `from_email`, `reply_to`, `tags`, `meta` and `attachments`.
 
+**Size.** A request can be up to 8 MB. Attachments travel as base64, which adds a third, so that is about 6 MB of files in all. A larger request is refused with HTTP status 413. Your mail server can have a lower limit of its own; the answer then says the message is too large. Outlet sends a few requests over 1 MB at a time and the rest wait their turn; one that waits a minute is answered with HTTP status 429, and wasn't sent, so send it again a little later.
+
+**Show everyone a group email went to.** Each request sends to one person, the `to` address, and that is the only address the email shows. When you send the same email to several people, one request each, add `display_to` and `display_cc` so everyone sees the whole group and can reply to all:
+
+```json
+{
+  "to": "jane@example.com",
+  "display_to": ["Jane Doe <jane@example.com>", "sam@example.com"],
+  "display_cc": ["Kim <kim@example.com>"],
+  "subject": "Friday's plan",
+  "body": "<p>See you at noon.</p>"
+}
+```
+
+These two fields only set what the **To** and **Cc** lines show. Nothing is delivered to the addresses in them, and the email still goes to `to` only, so send one request for each person.
+
+- Each address is `name@example.com` or `Name <name@example.com>`, up to 50 in both lists together.
+- Accented letters and other scripts are fine in names and in the part after the @, but not in the part before it.
+- Without `display_to`, the **To** line shows `to`. When the group has only Cc people, send `"display_to": []` with `display_cc`, and the email has no **To** line.
+- For someone in Bcc, send `display_to` as everyone else gets it and leave that person out of both lists. Nothing in the email then shows their address.
+
 The answer has a `message_id` and a `status`: `queued`, `sent`, `failed`, `suppressed` (the person bounced, complained or is on the suppression list, so it wasn't sent) or `limited` (over the pathway's limit; try again later).
 
 Outlet's **Settings** (on the **Brands** screen, under your initial at the top right), **API** tab, shows the base address and code examples in cURL, Node.js, Python, Go, PHP and SMTP.
@@ -82,6 +103,7 @@ The brand's **Settings**, **SMTP** tab shows these for your brand. Messages can 
 - **"Missing API key"** or **"Invalid API key"**: the `X-API-Key` header is missing or the key was regenerated.
 - **"Template '(slug)' not found"** or **"is inactive"**: check the slug on the **Transactional** page, and that the template is active.
 - **"Subject is required when not using a template"**: send `template_slug`, or both `subject` and `body`.
+- **"Not sent: the message is too large"**: your mail server, or Amazon SES (10 MB), doesn't take an email that size. Send smaller files, or a link to them.
 - **Status `suppressed`**: the person bounced, complained or is on your suppression list. Check **Blocklist**.
 - **SMTP "invalid credentials"**: the username must be the slug of the same brand the API key belongs to.
 - **Nothing arrives**: see [Troubleshooting](/help/troubleshooting).

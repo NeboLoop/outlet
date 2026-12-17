@@ -13,8 +13,12 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 // Message is one outbound email. Every email Outlet sends, transactional or
@@ -36,10 +40,20 @@ type Message struct {
 	FromEmail string
 	ReplyTo   string
 
+	// To is the one recipient. The envelope is always To, never a header.
 	To      string
 	Subject string
 	HTML    string
 	Text    string // plain-text alternative; always send one when available
+
+	// DisplayTo and DisplayCc set only what the To and Cc headers show, for a
+	// group email sent one recipient at a time; nothing is delivered to them.
+	// Without DisplayTo (nil) the To header shows To. An empty, non-nil
+	// DisplayTo beside a DisplayCc means the group has no To recipients, and
+	// the message then has no To header. A Bcc recipient's copy names To in
+	// neither.
+	DisplayTo []string
+	DisplayCc []string
 
 	Attachments []Attachment
 
@@ -71,6 +85,9 @@ const (
 // request from a delivery failure.
 var ErrInvalidMessage = errors.New("invalid message")
 
+// ErrTooLarge means the built message is larger than its transport accepts.
+var ErrTooLarge = errors.New("the message is too large")
+
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidMessage, fmt.Sprintf(format, args...))
 }
@@ -88,6 +105,74 @@ func parseSingleAddress(field, value string) (*mail.Address, error) {
 		return nil, invalid("%s %q is not a valid email address", field, value)
 	}
 	return addr, nil
+}
+
+const (
+	// maxDisplayed caps the addresses the To and Cc headers show together:
+	// SES takes up to 50 recipients across a message's headers.
+	maxDisplayed = 50
+	// maxDisplayAddress caps one shown address, name included, so no header
+	// line can pass the 998-character limit.
+	maxDisplayAddress = 512
+)
+
+// parseDisplayed validates the addresses a header shows, each as To is. Every
+// recipient's copy carries them, and no transport here uses SMTPUTF8, so they
+// are kept to ASCII: a domain in Punycode, and no other local part.
+func parseDisplayed(field string, values []string) ([]*mail.Address, error) {
+	if len(values) > maxDisplayed {
+		return nil, invalid("%s has %d addresses; To and Cc can show at most %d together", field, len(values), maxDisplayed)
+	}
+	addrs := make([]*mail.Address, 0, len(values))
+	for _, v := range values {
+		if len(v) > maxDisplayAddress {
+			return nil, invalid("%s has an address longer than %d characters", field, maxDisplayAddress)
+		}
+		addr, err := parseSingleAddress(field, v)
+		if err != nil {
+			return nil, err
+		}
+		if strings.ContainsFunc(addr.Address, func(r rune) bool { return r > unicode.MaxASCII }) {
+			local, domain, _ := cutAt(addr.Address)
+			if domain, err = idna.Lookup.ToASCII(domain); err != nil {
+				return nil, invalid("%s %q is not a valid email address", field, v)
+			}
+			addr.Address = local + "@" + domain
+			if strings.ContainsFunc(local, func(r rune) bool { return r > unicode.MaxASCII }) {
+				return nil, invalid("%s %q has characters before the @ that can't be shown in an email; use letters without accents, digits and symbols", field, v)
+			}
+		}
+		addrs = append(addrs, addr)
+	}
+	return addrs, nil
+}
+
+// addressList writes addresses as the value of the named header, encoding
+// names and folding at spaces so lines stay within 76 characters where they
+// can (RFC 5322 2.2.3: unfolding gives the same text back).
+func addressList(name string, addrs []*mail.Address) string {
+	list := make([]string, len(addrs))
+	for i, a := range addrs {
+		list[i] = a.String()
+	}
+	var b strings.Builder
+	line := len(name) + len(": ")
+	words := strings.Split(strings.Join(list, ", "), " ")
+	for i, word := range words {
+		if i > 0 {
+			// An empty word is a run of spaces in a name. Folding there could
+			// leave spaces at a line's end, which readers drop.
+			if word != "" && words[i-1] != "" && line+1+len(word) > 76 {
+				b.WriteString("\r\n")
+				line = 0
+			}
+			b.WriteByte(' ')
+			line++
+		}
+		b.WriteString(word)
+		line += len(word)
+	}
+	return b.String()
 }
 
 // envelope is a Message with its addresses resolved and validated.
@@ -120,10 +205,37 @@ func (e envelope) build() ([]byte, error) {
 		return nil, invalid("unsubscribe URL contains invalid characters")
 	}
 
+	displayTo, err := parseDisplayed("display_to", m.DisplayTo)
+	if err != nil {
+		return nil, err
+	}
+	displayCc, err := parseDisplayed("display_cc", m.DisplayCc)
+	if err != nil {
+		return nil, err
+	}
+	// To shows the recipient unless display_to says otherwise; an empty
+	// display_to beside a display_cc says To is empty.
+	noTo := m.DisplayTo != nil && len(displayTo) == 0 && len(displayCc) > 0
+	shown := len(displayTo) + len(displayCc)
+	if len(displayTo) == 0 && !noTo {
+		shown++
+	}
+	if shown > maxDisplayed {
+		return nil, invalid("To and Cc would show %d addresses; they can show at most %d together", shown, maxDisplayed)
+	}
+
 	var h bytes.Buffer
 	header := func(name, value string) { fmt.Fprintf(&h, "%s: %s\r\n", name, value) }
 	header("From", e.from.String())
-	header("To", e.to.String())
+	switch {
+	case len(displayTo) > 0:
+		header("To", addressList("To", displayTo))
+	case !noTo:
+		header("To", e.to.String())
+	}
+	if len(displayCc) > 0 {
+		header("Cc", addressList("Cc", displayCc))
+	}
 	if e.replyTo != nil {
 		header("Reply-To", e.replyTo.String())
 	}
@@ -167,6 +279,7 @@ func (e envelope) build() ([]byte, error) {
 		header("Content-Transfer-Encoding", "quoted-printable")
 	}
 	h.WriteString("\r\n")
+	h.Grow(body.Len())
 	h.Write(body.Bytes())
 	return h.Bytes(), nil
 }
@@ -195,6 +308,14 @@ func writeBody(w *bytes.Buffer, m Message) (string, error) {
 		return "", err
 	}
 
+	// One allocation for the attachments, which can be megabytes: 57 bytes make
+	// a line of 78, and each part has its own headers.
+	size := 0
+	for _, a := range m.Attachments {
+		size += len(a.Content)/57*78 + 1024
+	}
+	w.Grow(size)
+
 	for _, a := range m.Attachments {
 		if strings.ContainsAny(a.Filename+a.ContentType, "\r\n\"") {
 			return "", invalid("attachment %q has an invalid name or type", a.Filename)
@@ -211,11 +332,11 @@ func writeBody(w *bytes.Buffer, m Message) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		enc := base64.StdEncoding.EncodeToString(a.Content)
-		// RFC 2045 caps base64 lines at 76 characters.
-		for i := 0; i < len(enc); i += 76 {
-			end := min(i+76, len(enc))
-			if _, err := io.WriteString(part, enc[i:end]+"\r\n"); err != nil {
+		// RFC 2045 caps base64 lines at 76 characters, which hold 57 bytes.
+		line := make([]byte, 0, 78)
+		for chunk := range slices.Chunk(a.Content, 57) {
+			line = append(base64.StdEncoding.AppendEncode(line[:0], chunk), "\r\n"...)
+			if _, err := part.Write(line); err != nil {
 				return "", err
 			}
 		}

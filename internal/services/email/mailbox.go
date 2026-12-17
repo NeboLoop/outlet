@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/textproto"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-sasl"
@@ -117,18 +118,37 @@ func deliverSMTP(l MailboxLogin, from, to string, raw []byte) error {
 // smtpFailure classifies an SMTP send's error: a 4xx reply is temporary, a
 // 5xx reply permanent, and anything without a reply (a refused or dropped
 // connection, a timeout) temporary. It reads the replies of both SMTP
-// clients Outlet uses: go-smtp's and net/smtp's.
+// clients Outlet uses: go-smtp's and net/smtp's. A refusal of the message's
+// size also wraps ErrTooLarge.
 func smtpFailure(err error) error {
 	if err == nil {
 		return nil
 	}
 	var se *smtp.SMTPError
 	if errors.As(err, &se) {
+		if tooLargeReply(se.Code, fmt.Sprintf("%d.%d.%d %s", se.EnhancedCode[0], se.EnhancedCode[1], se.EnhancedCode[2], se.Message)) {
+			err = fmt.Errorf("%w for the mail server: %w", ErrTooLarge, err)
+		}
 		return &DeliveryError{Temporary: se.Code >= 400 && se.Code < 500, Err: err}
 	}
 	var te *textproto.Error
 	if errors.As(err, &te) {
+		if tooLargeReply(te.Code, te.Msg) {
+			err = fmt.Errorf("%w for the mail server: %w", ErrTooLarge, err)
+		}
 		return &DeliveryError{Temporary: te.Code >= 400 && te.Code < 500, Err: err}
 	}
 	return &DeliveryError{Temporary: true, Err: err}
+}
+
+// tooLargeReply reports whether an SMTP reply refuses the message's size: RFC
+// 3463's 5.3.4 or 5.2.3, or a 552 that says so (a bare 552 can also mean the
+// recipient's mailbox is full).
+func tooLargeReply(code int, text string) bool {
+	if strings.HasPrefix(text, "5.3.4") || strings.HasPrefix(text, "5.2.3") {
+		return true
+	}
+	text = strings.ToLower(text)
+	full := strings.HasPrefix(text, "5.2.2") || strings.Contains(text, "mailbox") || strings.Contains(text, "quota")
+	return code == 552 && !full && strings.Contains(text, "size")
 }

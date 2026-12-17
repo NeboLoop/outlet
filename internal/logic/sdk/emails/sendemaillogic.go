@@ -210,6 +210,8 @@ func Send(ctx context.Context, svcCtx *svc.ServiceContext, org db.Organization, 
 		FromEmail:   firstNonEmpty(req.FromEmail, tmplFromEmail),
 		ReplyTo:     firstNonEmpty(req.ReplyTo, tmplReplyTo),
 		To:          req.To,
+		DisplayTo:   req.DisplayTo,
+		DisplayCc:   req.DisplayCc,
 		Subject:     subject,
 		HTML:        htmlBody,
 		Text:        plainText,
@@ -309,6 +311,8 @@ func Send(ctx context.Context, svcCtx *svc.ServiceContext, org db.Organization, 
 			// sends again once it lifts.
 			resp.Status = "limited"
 			resp.Message = "Not sent: " + sendErr.Error() + ". Try again after " + email.RetryAt(sendErr, time.Now().Add(15*time.Minute)).UTC().Format(time.RFC3339) + "."
+		case errors.Is(sendErr, email.ErrTooLarge):
+			resp.Message = "Not sent: " + sendErr.Error()
 		case errors.Is(sendErr, email.ErrInvalidMessage):
 			resp.Message = sendErr.Error()
 		}

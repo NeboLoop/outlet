@@ -466,8 +466,8 @@ func runServe(cmd *cobra.Command, args []string) {
 		}
 	})
 
-	// Layer middlewares: Gzip → CacheControl → Handler
-	httpsHandler := middleware.Gzip(middleware.CacheControl(baseHTTPSHandler))
+	// Layer middlewares: Gzip → CacheControl → SendDeadline → Handler
+	httpsHandler := middleware.Gzip(middleware.CacheControl(middleware.SendDeadline(baseHTTPSHandler)))
 
 	// Start HTTP server on port 80
 	httpServer := &http.Server{

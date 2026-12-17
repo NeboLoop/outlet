@@ -56,10 +56,18 @@ func awsConfig(ctx context.Context, sesConfig *SESConfig) (aws.Config, error) {
 	return cfg, nil
 }
 
+// sesMaxMessage is the largest message SES SendRawEmail accepts, attachments
+// and their base64 included: 10 MB, which can't be raised.
+// https://docs.aws.amazon.com/ses/latest/dg/quotas.html
+const sesMaxMessage = 10 << 20
+
 // SendRawEmailViaSES sends a complete RFC 5322 message through SES
 // SendRawEmail. Destinations is set explicitly, so SES delivers to the one
 // intended recipient and never to addresses parsed from the message headers.
 func SendRawEmailViaSES(ctx context.Context, sesConfig *SESConfig, source, to string, raw []byte) error {
+	if len(raw) > sesMaxMessage {
+		return &DeliveryError{Err: fmt.Errorf("%w: %.1f MB with its attachments encoded, and Amazon SES accepts at most %d MB", ErrTooLarge, float64(len(raw))/(1<<20), sesMaxMessage>>20)}
+	}
 	client, err := newSESClient(ctx, sesConfig)
 	if err != nil {
 		return err
