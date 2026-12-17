@@ -2390,6 +2390,8 @@ export interface SendCampaignTestRequest {
 
 export interface SendEmailRequest {
 	to: string // Email address
+	display_to?: Array<string> // Addresses the To header shows ("a@b.com" or "Name <a@b.com>") when a group email is sent one recipient at a time. The email is delivered to "to" only. Default: shows "to"
+	display_cc?: Array<string> // Addresses the Cc header shows; nothing is delivered to them. At most 50 shown addresses in all. For a Bcc recipient, leave "to" out of both lists and set display_to
 	template_slug?: string // Use design template
 	subject?: string // Required if no template
 	body?: string // HTML body, required if no template

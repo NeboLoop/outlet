@@ -36,10 +36,18 @@ type Message struct {
 	FromEmail string
 	ReplyTo   string
 
+	// To is the one recipient. The envelope is always To, never a header.
 	To      string
 	Subject string
 	HTML    string
 	Text    string // plain-text alternative; always send one when available
+
+	// DisplayTo and DisplayCc set only what the To and Cc headers show, for a
+	// group email sent one recipient at a time; nothing is delivered to them.
+	// Without DisplayTo the To header shows To. A Bcc recipient's copy names
+	// To in neither.
+	DisplayTo []string
+	DisplayCc []string
 
 	Attachments []Attachment
 
@@ -71,6 +79,9 @@ const (
 // request from a delivery failure.
 var ErrInvalidMessage = errors.New("invalid message")
 
+// ErrTooLarge means the built message is larger than its transport accepts.
+var ErrTooLarge = errors.New("the message is too large")
+
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidMessage, fmt.Sprintf(format, args...))
 }
@@ -88,6 +99,62 @@ func parseSingleAddress(field, value string) (*mail.Address, error) {
 		return nil, invalid("%s %q is not a valid email address", field, value)
 	}
 	return addr, nil
+}
+
+const (
+	// maxDisplayed caps the addresses the To and Cc headers show together:
+	// SES takes up to 50 recipients across a message's headers.
+	maxDisplayed = 50
+	// maxDisplayAddress caps one shown address, name included, so no header
+	// line can pass the 998-character limit.
+	maxDisplayAddress = 512
+)
+
+// parseDisplayed validates the addresses a header shows, each as To is.
+func parseDisplayed(field string, values []string) ([]*mail.Address, error) {
+	if len(values) > maxDisplayed {
+		return nil, invalid("%s has %d addresses; To and Cc can show at most %d together", field, len(values), maxDisplayed)
+	}
+	addrs := make([]*mail.Address, 0, len(values))
+	for _, v := range values {
+		if len(v) > maxDisplayAddress {
+			return nil, invalid("%s has an address longer than %d characters", field, maxDisplayAddress)
+		}
+		addr, err := parseSingleAddress(field, v)
+		if err != nil {
+			return nil, err
+		}
+		addrs = append(addrs, addr)
+	}
+	return addrs, nil
+}
+
+// addressList writes addresses as the value of the named header, encoding
+// names and folding at spaces so lines stay within 76 characters where they
+// can (RFC 5322 2.2.3: unfolding gives the same text back).
+func addressList(name string, addrs []*mail.Address) string {
+	list := make([]string, len(addrs))
+	for i, a := range addrs {
+		list[i] = a.String()
+	}
+	var b strings.Builder
+	line := len(name) + len(": ")
+	words := strings.Split(strings.Join(list, ", "), " ")
+	for i, word := range words {
+		if i > 0 {
+			// An empty word is a run of spaces in a name. Folding there could
+			// leave spaces at a line's end, which readers drop.
+			if word != "" && words[i-1] != "" && line+1+len(word) > 76 {
+				b.WriteString("\r\n")
+				line = 0
+			}
+			b.WriteByte(' ')
+			line++
+		}
+		b.WriteString(word)
+		line += len(word)
+	}
+	return b.String()
 }
 
 // envelope is a Message with its addresses resolved and validated.
@@ -120,10 +187,30 @@ func (e envelope) build() ([]byte, error) {
 		return nil, invalid("unsubscribe URL contains invalid characters")
 	}
 
+	displayTo, err := parseDisplayed("display_to", m.DisplayTo)
+	if err != nil {
+		return nil, err
+	}
+	displayCc, err := parseDisplayed("display_cc", m.DisplayCc)
+	if err != nil {
+		return nil, err
+	}
+	// Without display_to, To shows one address.
+	if n := max(len(displayTo), 1) + len(displayCc); n > maxDisplayed {
+		return nil, invalid("To and Cc would show %d addresses; they can show at most %d together", n, maxDisplayed)
+	}
+
 	var h bytes.Buffer
 	header := func(name, value string) { fmt.Fprintf(&h, "%s: %s\r\n", name, value) }
 	header("From", e.from.String())
-	header("To", e.to.String())
+	if len(displayTo) > 0 {
+		header("To", addressList("To", displayTo))
+	} else {
+		header("To", e.to.String())
+	}
+	if len(displayCc) > 0 {
+		header("Cc", addressList("Cc", displayCc))
+	}
 	if e.replyTo != nil {
 		header("Reply-To", e.replyTo.String())
 	}

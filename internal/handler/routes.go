@@ -1479,6 +1479,17 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/",
 					Handler: sdkemails.SendEmailHandler(serverCtx),
 				},
+			}...,
+		),
+		rest.WithPrefix("/sdk/v1/emails"),
+		rest.WithTimeout(120000*time.Millisecond),
+		rest.WithMaxBytes(8388608),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.APIKeyAuth},
+			[]rest.Route{
 				{
 					Method:  http.MethodGet,
 					Path:    "/:messageId",
