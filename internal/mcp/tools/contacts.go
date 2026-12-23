@@ -155,7 +155,7 @@ Actions and Required Fields:
 - remove_tags: Remove tags from a contact (requires: id, tags)
 - unsubscribe: Globally unsubscribe a contact (requires: id)
 - block: Block a contact from receiving emails (requires: id)
-- unblock: Unblock a contact (requires: id)
+- unblock: Unblock a contact and clear its address's bounce and complaint, so mail to it goes out again (requires: id)
 - activity: Get contact activity history (requires: id)
 
 Examples:

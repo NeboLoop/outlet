@@ -257,7 +257,14 @@ func processBounce(ctx context.Context, svcCtx *svc.ServiceContext, orgID string
 			})
 		}
 
-		// Also block the contact in our contacts table
+		// A permanent bounce means the address takes no mail: block it in
+		// every brand. A transient or undetermined one (a full mailbox, a
+		// server refusing for now, Apple's relay before the sender is
+		// registered) says nothing lasting about the address: it is only
+		// recorded, and the send gate ignores it.
+		if bounceType != "hard" {
+			continue
+		}
 		if err := svcCtx.DB.BlockContactByEmail(ctx, recipient.EmailAddress); err != nil {
 			fmt.Printf("[SES Webhook] Failed to block contact %s: %v\n", recipient.EmailAddress, err)
 		}
