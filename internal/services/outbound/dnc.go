@@ -81,7 +81,7 @@ func (c *dncCheck) check(ctx context.Context, address string) (Exclusion, bool) 
 	domain := domainOf(address)
 	s, orgID := c.s, c.org.ID
 	if s.suppressed(ctx, orgID, address) {
-		return Exclusion{Source: SourceSuppressed, Reason: "on the brand's suppression list, or bounced or complained before"}, true
+		return Exclusion{Source: SourceSuppressed, Reason: "blocked in the brand, on its suppression list, or bounced or complained before"}, true
 	}
 	if slices.ContainsFunc(c.own, func(d string) bool { return domain == d || strings.HasSuffix(domain, "."+d) }) {
 		return Exclusion{Source: SourceOwnDomain, Reason: domain + " is the brand's own domain"}, true

@@ -27,7 +27,7 @@ type ContactInput struct {
 	ID string `json:"id,omitempty" jsonschema:"Contact ID (for get, update, add_tags, remove_tags, unsubscribe, block, unblock, activity)"`
 
 	// Create fields
-	Email  string `json:"email,omitempty" jsonschema:"Contact email address (required for create)"`
+	Email  string `json:"email,omitempty" jsonschema:"Contact email address (required for create; for unblock, an address with no contact in the brand)"`
 	Name   string `json:"name,omitempty" jsonschema:"Contact name"`
 	Source string `json:"source,omitempty" jsonschema:"How the contact was acquired (e.g., 'website', 'import', 'api')"`
 
@@ -155,7 +155,7 @@ Actions and Required Fields:
 - remove_tags: Remove tags from a contact (requires: id, tags)
 - unsubscribe: Globally unsubscribe a contact (requires: id)
 - block: Block a contact from receiving emails (requires: id)
-- unblock: Unblock a contact and clear its address's bounce and complaint, so mail to it goes out again (requires: id)
+- unblock: Send to a blocked contact again: lifts its block, clears its address's bounce and complaint, and takes it off Amazon SES's suppression list (requires: id, or email for an address that is not a contact, such as one only sent transactional mail). Other brands' contacts at the address stay blocked
 - activity: Get contact activity history (requires: id)
 
 Examples:
@@ -170,6 +170,8 @@ Examples:
   contact(action: remove_tags, id: "uuid", tags: "inactive")
   contact(action: unsubscribe, id: "uuid")
   contact(action: block, id: "uuid")
+  contact(action: unblock, id: "uuid")
+  contact(action: unblock, email: "user@example.com")
   contact(action: activity, id: "uuid")`,
 	}, contactHandler(toolCtx))
 }
@@ -606,28 +608,30 @@ func handleContactUnblock(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		return nil, nil, err
 	}
 
-	if strings.TrimSpace(input.ID) == "" {
-		return nil, nil, mcpctx.NewValidationError("id is required", "id")
+	address := strings.TrimSpace(input.Email)
+	if strings.TrimSpace(input.ID) != "" {
+		contact, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
+			ID:    input.ID,
+			OrgID: sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
+		})
+		if err != nil {
+			return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("contact %s not found", input.ID))
+		}
+		address = contact.Email
+	}
+	if address == "" {
+		return nil, nil, mcpctx.NewValidationError("id or email is required", "id")
 	}
 
-	// Verify contact exists
-	contact, err := toolCtx.DB().GetContactByOrgID(ctx, db.GetContactByOrgIDParams{
-		ID:    input.ID,
-		OrgID: sql.NullString{String: toolCtx.BrandID(ctx), Valid: true},
-	})
+	failed, err := toolCtx.Svc().EmailService.Unblock(ctx, toolCtx.BrandID(ctx), address)
 	if err != nil {
-		return nil, nil, mcpctx.NewNotFoundError(fmt.Sprintf("contact %s not found", input.ID))
+		return nil, nil, fmt.Errorf("failed to unblock: %w", err)
 	}
-
-	err = toolCtx.DB().UnblockContact(ctx, input.ID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to unblock contact: %w", err)
+	msg := fmt.Sprintf("%s has been unblocked: mail to it goes out again from this brand", address)
+	for _, f := range failed {
+		msg += fmt.Sprintf(". %s (%s): %s", f.Provider, f.Pathway, f.Result)
 	}
-
-	return nil, DeleteOutput{
-		Success: true,
-		Message: fmt.Sprintf("Contact %s has been unblocked", contact.Email),
-	}, nil
+	return nil, DeleteOutput{Success: true, Message: msg}, nil
 }
 
 func handleContactActivity(ctx context.Context, toolCtx *mcpctx.ToolContext, input ContactInput) (*mcp.CallToolResult, any, error) {

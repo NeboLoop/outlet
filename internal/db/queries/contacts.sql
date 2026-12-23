@@ -70,11 +70,6 @@ UPDATE contacts
 SET blocked_at = datetime('now'), updated_at = datetime('now')
 WHERE id = sqlc.arg(id);
 
--- name: UnblockContact :exec
-UPDATE contacts
-SET blocked_at = NULL, updated_at = datetime('now')
-WHERE id = sqlc.arg(id);
-
 -- name: ListContactsByOrg :many
 SELECT * FROM contacts
 WHERE org_id = sqlc.arg(org_id)

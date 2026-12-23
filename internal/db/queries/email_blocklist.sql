@@ -80,6 +80,11 @@ SELECT CASE WHEN (
 UPDATE contacts SET blocked_at = datetime('now'), updated_at = datetime('now')
 WHERE LOWER(email) = LOWER(sqlc.arg(email)) AND blocked_at IS NULL;
 
+-- name: UnblockContactByEmail :exec
+-- Lifts the block on one brand's contact at an address (Store.Unblock).
+UPDATE contacts SET blocked_at = NULL, updated_at = datetime('now')
+WHERE org_id = sqlc.arg(org_id) AND LOWER(email) = LOWER(sqlc.arg(email)) AND blocked_at IS NOT NULL;
+
 -- ========== BLOCKED DOMAINS ==========
 
 -- name: CreateBlockedDomain :one
@@ -248,11 +253,14 @@ RETURNING *;
 -- ========== SEND GATE ==========
 
 -- name: IsSendBlocked :one
--- Every send checks this first: a permanent bounce or a complaint anywhere, or
--- the brand's own suppression list or blocked domains. Transient bounces do not block.
+-- Every send checks this first: a permanent bounce or a complaint anywhere,
+-- the brand's own suppression list or blocked domains, or the brand's
+-- contact at the address blocked (no mail of any kind from that brand).
+-- Transient bounces do not block.
 SELECT CAST((
     (SELECT COUNT(*) FROM email_bounce b WHERE b.email_lower = LOWER(sqlc.arg(email)) AND b.bounce_type = 'Permanent') +
     (SELECT COUNT(*) FROM email_complaint c WHERE c.email_lower = LOWER(sqlc.arg(email))) +
     (SELECT COUNT(*) FROM suppression_list sl WHERE sl.org_id = sqlc.arg(org_id) AND sl.email_lower = LOWER(sqlc.arg(email))) +
-    (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = sqlc.arg(org_id) AND bd.domain = LOWER(sqlc.arg(domain)))
+    (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = sqlc.arg(org_id) AND bd.domain = LOWER(sqlc.arg(domain))) +
+    (SELECT COUNT(*) FROM contacts ct WHERE ct.org_id = sqlc.arg(org_id) AND LOWER(ct.email) = LOWER(sqlc.arg(email)) AND ct.blocked_at IS NOT NULL)
 ) > 0 AS INTEGER) AS blocked;

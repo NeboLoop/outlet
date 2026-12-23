@@ -385,7 +385,7 @@ func (s *Service) Classify(ctx context.Context, org db.Organization, replyID, cl
 	}
 	if r.ContactID.Valid {
 		if c, err := s.db.GetContactByID(ctx, r.ContactID.String); err == nil {
-			s.applyClassification(ctx, org.ID, c, class)
+			s.applyClassification(ctx, org.ID, c, class, "")
 		}
 	}
 	return nil
@@ -594,7 +594,7 @@ func (s *Service) Explain(ctx context.Context, org db.Organization, q ExplainQue
 			return "", refuse("no such prospect")
 		}
 		if s.suppressed(ctx, org.ID, c.Email) {
-			return c.Email + " is on the suppression list, or bounced or complained; nothing is ever sent to it.", nil
+			return c.Email + " is blocked in the brand, on the suppression list, or bounced or complained; nothing is sent to it.", nil
 		}
 		if ex, skip := s.DoNotContact(ctx, org, c.Email); skip {
 			return c.Email + " gets no outreach: " + ex.Text() + ".", nil

@@ -10,7 +10,7 @@ Work down this list. Most problems are found in the first three steps.
 2. **Is the sending service set up?** For "This server's email settings", check Outlet's **Settings**, **Integrations** shows "AWS Credentials Configured" or a saved SMTP relay. For your own Amazon SES or relay, check the keys on the pathway.
 3. **Is the domain verified?** Open the brand's **Settings**, **Email**. **Verification:** and **DKIM:** should read **Verified**. See [Set up Amazon SES](/help/set-up-amazon-ses).
 4. **Is Amazon SES still in sandbox mode?** In sandbox mode it only sends to addresses verified in AWS. Request production access in the AWS console.
-5. **Is the person blocked?** Outlet doesn't send to an address that hard-bounced or complained (until the contact is unblocked), or that is in **Blocklist**, **Suppressed Emails**, or at a blocked domain. An API send to them comes back as `suppressed`.
+5. **Is the person blocked?** Outlet doesn't send to an address that hard-bounced or complained, to a blocked contact (until they're unblocked), or to an address in **Blocklist**, **Suppressed Emails**, or at a blocked domain. An API send to them comes back as `suppressed`.
 6. **Is a limit holding it back?** Mail over a pathway's daily limit waits; it isn't lost. An API send comes back as `limited`. See [Warm-up and limits](/help/warm-up-and-limits).
 7. **Campaign paused?** Outlet pauses a campaign after 100 errors in a row. Fix the cause above, then send again.
 
@@ -65,7 +65,7 @@ A health pause lifts only once the mailbox's last 7 days are back under the limi
 - **A spam block** is a receiving server refusing your mail because it looks like spam, often with a code like 5.7.1.
 - **A complaint** is someone pressing "Report spam". Outlet stops sending to that address.
 
-To send to a hard-bounced or complaining address again, unblock the contact: ask an AI assistant connected over MCP to unblock them. That clears the bounce and the complaint too.
+A hard bounce or a complaint blocks the person's contact in every brand. To send to them again, unblock them: ask an AI assistant connected over MCP to unblock the contact, or the address if it isn't a contact. That clears the bounce and the complaint, and takes the address off Amazon SES's suppression list. Unblocking in one brand leaves the person blocked in your other brands until you unblock them there too.
 
 To bring them down:
 

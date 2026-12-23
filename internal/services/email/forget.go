@@ -34,7 +34,8 @@ const (
 // (DeleteSuppressedDestination); an SMTP relay and mailboxes have no such
 // API, which their results say. Each SES account is asked once. Outlet's own
 // bounce and suppression records are not touched: they keep the address from
-// being mailed again.
+// being mailed again. Unblock asks the same, so an unblocked address isn't
+// dropped by SES.
 func (s *Service) ForgetRecipient(ctx context.Context, orgID, address string) ([]ProviderErasure, error) {
 	pathways, err := s.db.ListSendingPathways(ctx, orgID)
 	if err != nil {

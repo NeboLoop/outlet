@@ -124,6 +124,7 @@ type incoming struct {
 	Header                              mail.Header
 	Report                              bool   // a delivery status report
 	FailedRecipient                     string // from the report
+	Action, Status                      string // from the report: failed, delayed...; its status code, 5.1.1
 }
 
 func parseIncoming(raw []byte) (incoming, error) {
@@ -149,7 +150,11 @@ func parseIncoming(raw []byte) (incoming, error) {
 	return in, nil
 }
 
-var finalRecipientRe = regexp.MustCompile(`(?im)^(?:final|original)-recipient:\s*rfc822;\s*<?([^\s>]+)`)
+var (
+	finalRecipientRe = regexp.MustCompile(`(?im)^(?:final|original)-recipient:\s*rfc822;\s*<?([^\s>]+)`)
+	actionRe         = regexp.MustCompile(`(?im)^action:\s*([a-z]+)`)
+	dsnStatusRe      = regexp.MustCompile(`(?im)^status:\s*([245]\.\d{1,3}\.\d{1,3})`)
+)
 
 // textOf pulls the plain text out of a message, and notes a failed recipient
 // in a delivery report.
@@ -173,6 +178,12 @@ func textOf(ct string, params map[string]string, cte string, body []byte, in *in
 			case pct == "message/delivery-status":
 				if m := finalRecipientRe.FindSubmatch(pb); m != nil {
 					in.FailedRecipient = normEmail(string(m[1]))
+				}
+				if m := actionRe.FindSubmatch(pb); m != nil {
+					in.Action = strings.ToLower(string(m[1]))
+				}
+				if m := dsnStatusRe.FindSubmatch(pb); m != nil {
+					in.Status = string(m[1])
 				}
 			case pct == "text/rfc822-headers" || pct == "message/rfc822":
 				text += "\n" + string(pb)
@@ -215,6 +226,7 @@ func newText(text string) string {
 }
 
 var (
+	statusRe     = regexp.MustCompile(`\b[245]\.\d{1,3}\.\d{1,3}\b`)
 	spamBlockRe  = regexp.MustCompile(`(?i)(\b5\.7\.\d+\b|\bspam\b|blocked|blacklist|blocklist|policy|reputation|not accepted for policy)`)
 	oooSubjectRe = regexp.MustCompile(`(?i)\b(out of (the )?office|automatic reply|auto-?reply|autoreply|on vacation|away from)\b`)
 	optOutRe     = regexp.MustCompile(`(?i)\b(unsubscribe|remove me|take me off|stop (emailing|e-mailing|contacting)|don'?t (email|contact) me|no thanks|no, thanks|not interested)\b`)
@@ -223,13 +235,18 @@ var (
 )
 
 // classify applies the simple rules. Everything they don't settle is
-// needs_review, which the AI classifies through the conversations tool.
+// needs_review, which the AI classifies through the conversations tool. A
+// delivery report of mail still being tried (delayed) or delivered is no
+// bounce and no answer: it is "", which handleIncoming leaves alone.
 func classify(mb db.Mailbox, in incoming) string {
 	from := in.From
 	if in.Report || strings.HasPrefix(from, "mailer-daemon@") || strings.HasPrefix(from, "postmaster@") {
+		if in.Action != "" && in.Action != "failed" {
+			return ""
+		}
 		// A rejection for spam or policy says the mailbox (or its domain) is
 		// being blocked, not that the address is bad.
-		if spamBlockRe.MatchString(in.Text) {
+		if spamBlockRe.MatchString(in.Status + "\n" + in.Text) {
 			return "spam_block"
 		}
 		return "bounce"
@@ -253,14 +270,37 @@ func classify(mb db.Mailbox, in incoming) string {
 	return "needs_review"
 }
 
+// bounceType is how lasting a bounce is, from its status code (the
+// report's, else the first in its text), as Amazon SES says it: Permanent
+// for a 5.x.x (the address takes no mail), Transient for a 4.x.x or a full
+// mailbox (x.2.2), which may pass, Undetermined when the report gives none.
+// Only a permanent bounce stops mail to the address (db.Store.RecordBounce).
+func bounceType(in incoming) string {
+	status := in.Status
+	if status == "" {
+		status = statusRe.FindString(in.Text)
+	}
+	switch {
+	case strings.HasPrefix(status, "4.") || strings.HasSuffix(status, ".2.2"):
+		return "Transient"
+	case strings.HasPrefix(status, "5."):
+		return "Permanent"
+	}
+	return "Undetermined"
+}
+
 // handleIncoming matches one received email to the outreach it answers and
-// applies its effects. Mail that answers no outreach is left alone.
+// applies its effects. Mail that answers no outreach is left alone, and so
+// is a report of mail still on its way.
 func (s *Service) handleIncoming(ctx context.Context, mb db.Mailbox, raw []byte) {
 	in, err := parseIncoming(raw)
 	if err != nil || in.From == normEmail(mb.Email) {
 		return
 	}
 	class := classify(mb, in)
+	if class == "" {
+		return
+	}
 	isBounce := class == "bounce" || class == "spam_block"
 
 	// Match: threading headers first, then a message id inside a bounce,
@@ -321,22 +361,24 @@ func (s *Service) handleIncoming(ctx context.Context, mb db.Mailbox, raw []byte)
 	}); err != nil {
 		return // already recorded (ON CONFLICT) or failed; effects ran the first time
 	}
-	s.applyClassification(ctx, mb.OrgID, contact, class)
+	s.applyClassification(ctx, mb.OrgID, contact, class, bounceType(in))
 }
 
 // applyClassification records what a reply means. Any human reply ends the
-// person's outreach. Opt-outs go on the brand's suppression list; bounces and
-// complaints into Outlet's bounce and complaint records, which stop every
-// kind of mail to the address. A spam block stops the person's outreach but
-// says nothing about the address; it counts against the mailbox's health.
-func (s *Service) applyClassification(ctx context.Context, orgID string, c db.Contact, class string) {
+// person's outreach. Opt-outs go on the brand's suppression list; bounces
+// (of bounceType) and complaints into Outlet's bounce and complaint records
+// as Amazon SES's are: a permanent bounce or a complaint blocks the address
+// in every brand and stops every kind of mail to it, a transient bounce only
+// ends this outreach. A spam block stops the person's outreach but says
+// nothing about the address; it counts against the mailbox's health.
+func (s *Service) applyClassification(ctx context.Context, orgID string, c db.Contact, class, bounceType string) {
 	reason := "replied"
 	switch class {
 	case "out_of_office":
 		return // the sequence carries on; its follow-up arrives after they're back
 	case "bounce":
 		reason = "bounced"
-		_, _ = s.db.CreateEmailBounce(ctx, db.CreateEmailBounceParams{ID: uuid.NewString(), Email: c.Email, EmailForLower: c.Email, BounceType: "Permanent",
+		_ = s.db.RecordBounce(ctx, db.CreateEmailBounceParams{ID: uuid.NewString(), Email: c.Email, EmailForLower: c.Email, BounceType: bounceType,
 			BounceSubtype: sql.NullString{String: "outreach", Valid: true}})
 	case "spam_block":
 		reason = "spam_blocked"
@@ -345,7 +387,7 @@ func (s *Service) applyClassification(ctx context.Context, orgID string, c db.Co
 		s.suppress(ctx, orgID, c.Email, "outreach opt-out")
 	case "complaint":
 		reason = "complained"
-		_, _ = s.db.CreateEmailComplaint(ctx, db.CreateEmailComplaintParams{ID: uuid.NewString(), Email: c.Email, EmailForLower: c.Email,
+		_ = s.db.RecordComplaint(ctx, db.CreateEmailComplaintParams{ID: uuid.NewString(), Email: c.Email, EmailForLower: c.Email,
 			ComplaintType: sql.NullString{String: "outreach", Valid: true}})
 	case "not_interested", "wrong_person":
 		reason = class

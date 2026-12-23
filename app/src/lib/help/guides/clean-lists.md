@@ -32,7 +32,7 @@ Validation checks whether an address can receive mail, without sending anything.
 
 ## Blocklist
 
-**Suppressed Emails**: addresses that get no mail from this brand, whatever list they're on. Outlet adds outreach opt-outs here itself. To add one by hand, use **Add Email to Suppression List**. Separately, Outlet stops sending to an address that hard-bounced or complained, even if it isn't listed here, until the contact is unblocked (an AI assistant connected over MCP can unblock them). A soft bounce doesn't stop mail.
+**Suppressed Emails**: addresses that get no mail from this brand, whatever list they're on. Outlet adds outreach opt-outs here itself. To add one by hand, use **Add Email to Suppression List**. Separately, Outlet stops sending to an address that hard-bounced or complained, and to a blocked contact, even if they aren't listed here, until they're unblocked (an AI assistant connected over MCP can unblock them). A soft bounce doesn't stop mail.
 
 **Blocked Domains**: whole domains, such as a competitor's. Outlet refuses new subscribers from a blocked domain and won't send to it. Use **Block a Domain**.
 

@@ -724,7 +724,8 @@ SELECT CAST((
     (SELECT COUNT(*) FROM email_bounce b WHERE b.email_lower = LOWER(?1) AND b.bounce_type = 'Permanent') +
     (SELECT COUNT(*) FROM email_complaint c WHERE c.email_lower = LOWER(?1)) +
     (SELECT COUNT(*) FROM suppression_list sl WHERE sl.org_id = ?2 AND sl.email_lower = LOWER(?1)) +
-    (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = ?2 AND bd.domain = LOWER(?3))
+    (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = ?2 AND bd.domain = LOWER(?3)) +
+    (SELECT COUNT(*) FROM contacts ct WHERE ct.org_id = ?2 AND LOWER(ct.email) = LOWER(?1) AND ct.blocked_at IS NOT NULL)
 ) > 0 AS INTEGER) AS blocked
 `
 
@@ -735,8 +736,10 @@ type IsSendBlockedParams struct {
 }
 
 // ========== SEND GATE ==========
-// Every send checks this first: a permanent bounce or a complaint anywhere, or
-// the brand's own suppression list or blocked domains. Transient bounces do not block.
+// Every send checks this first: a permanent bounce or a complaint anywhere,
+// the brand's own suppression list or blocked domains, or the brand's
+// contact at the address blocked (no mail of any kind from that brand).
+// Transient bounces do not block.
 func (q *Queries) IsSendBlocked(ctx context.Context, arg IsSendBlockedParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, isSendBlocked, arg.Email, arg.OrgID, arg.Domain)
 	var blocked int64
@@ -1051,6 +1054,22 @@ type SetImportJobTotalRowsParams struct {
 
 func (q *Queries) SetImportJobTotalRows(ctx context.Context, arg SetImportJobTotalRowsParams) error {
 	_, err := q.db.ExecContext(ctx, setImportJobTotalRows, arg.TotalRows, arg.ID)
+	return err
+}
+
+const unblockContactByEmail = `-- name: UnblockContactByEmail :exec
+UPDATE contacts SET blocked_at = NULL, updated_at = datetime('now')
+WHERE org_id = ?1 AND LOWER(email) = LOWER(?2) AND blocked_at IS NOT NULL
+`
+
+type UnblockContactByEmailParams struct {
+	OrgID sql.NullString `json:"org_id"`
+	Email string         `json:"email"`
+}
+
+// Lifts the block on one brand's contact at an address (Store.Unblock).
+func (q *Queries) UnblockContactByEmail(ctx context.Context, arg UnblockContactByEmailParams) error {
+	_, err := q.db.ExecContext(ctx, unblockContactByEmail, arg.OrgID, arg.Email)
 	return err
 }
 

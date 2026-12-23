@@ -225,7 +225,10 @@ func processBounce(ctx context.Context, svcCtx *svc.ServiceContext, orgID string
 			notif.Bounce.BounceType,
 			notif.Bounce.BounceSubType)
 
-		_, err := svcCtx.DB.CreateEmailBounce(ctx, db.CreateEmailBounceParams{
+		// A permanent bounce blocks the address in every brand; a transient
+		// or undetermined one (a full mailbox, a server refusing for now,
+		// Apple's relay before the sender is registered) is only recorded.
+		err := svcCtx.DB.RecordBounce(ctx, db.CreateEmailBounceParams{
 			ID:              uuid.New().String(),
 			Email:           recipient.EmailAddress,
 			EmailForLower:   recipient.EmailAddress,
@@ -256,18 +259,6 @@ func processBounce(ctx context.Context, svcCtx *svc.ServiceContext, orgID string
 				Timestamp:  time.Now(),
 			})
 		}
-
-		// A permanent bounce means the address takes no mail: block it in
-		// every brand. A transient or undetermined one (a full mailbox, a
-		// server refusing for now, Apple's relay before the sender is
-		// registered) says nothing lasting about the address: it is only
-		// recorded, and the send gate ignores it.
-		if bounceType != "hard" {
-			continue
-		}
-		if err := svcCtx.DB.BlockContactByEmail(ctx, recipient.EmailAddress); err != nil {
-			fmt.Printf("[SES Webhook] Failed to block contact %s: %v\n", recipient.EmailAddress, err)
-		}
 	}
 }
 
@@ -282,7 +273,8 @@ func processComplaint(ctx context.Context, svcCtx *svc.ServiceContext, orgID str
 			orgID,
 			notif.Complaint.ComplaintFeedbackType)
 
-		_, err := svcCtx.DB.CreateEmailComplaint(ctx, db.CreateEmailComplaintParams{
+		// A complaint blocks the address in every brand.
+		err := svcCtx.DB.RecordComplaint(ctx, db.CreateEmailComplaintParams{
 			ID:              uuid.New().String(),
 			Email:           recipient.EmailAddress,
 			EmailForLower:   recipient.EmailAddress,
@@ -306,11 +298,6 @@ func processComplaint(ctx context.Context, svcCtx *svc.ServiceContext, orgID str
 				Status:    "complained",
 				Timestamp: time.Now(),
 			})
-		}
-
-		// Also block the contact in our contacts table
-		if err := svcCtx.DB.BlockContactByEmail(ctx, recipient.EmailAddress); err != nil {
-			fmt.Printf("[SES Webhook] Failed to block contact %s: %v\n", recipient.EmailAddress, err)
 		}
 	}
 }

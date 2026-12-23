@@ -101,7 +101,7 @@ func (s *Service) addProspect(ctx context.Context, org db.Organization, list db.
 	}
 	seen[address] = true
 	if blocked, err := s.db.IsSendBlocked(ctx, db.IsSendBlockedParams{Email: address, OrgID: org.ID, Domain: domainOf(address)}); err != nil || blocked == 1 {
-		res.Status, res.Reason = "suppressed", "on the brand's suppression list, or bounced or complained before"
+		res.Status, res.Reason = "suppressed", "blocked in the brand, on its suppression list, or bounced or complained before"
 		return res
 	}
 	if ex, skip := dnc.check(ctx, address); skip {

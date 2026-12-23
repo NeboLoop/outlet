@@ -8,6 +8,7 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/db/migrations"
+	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 
 	"github.com/stretchr/testify/require"
@@ -127,10 +128,31 @@ func TestUnblockMakesBouncedAddressSendable(t *testing.T) {
 	}, []byte("{}"))
 	require.False(t, sendable(t, conn, svcCtx, "c-1", "org-1"))
 
-	require.NoError(t, svcCtx.DB.UnblockContact(ctx, "c-1"))
+	_, err := email.NewService(svcCtx.DB, nil).Unblock(ctx, "org-1", "relay@example.com")
+	require.NoError(t, err)
 	require.True(t, sendable(t, conn, svcCtx, "c-1", "org-1"))
 
 	var n int
 	require.NoError(t, conn.QueryRow(`SELECT (SELECT COUNT(*) FROM email_bounce) + (SELECT COUNT(*) FROM email_complaint)`).Scan(&n))
 	require.Zero(t, n)
+}
+
+// Unblocking in one brand lifts the block there only. The other brand's
+// contact at the address stays blocked, and every send from that brand
+// refuses it, transactional mail too: its two checks never disagree.
+func TestUnblockInOneBrandLeavesTheOtherBlocked(t *testing.T) {
+	conn, svcCtx := bounceTestDB(t)
+	ctx := context.Background()
+	bounce(ctx, svcCtx, "Permanent", "General")
+
+	_, err := email.NewService(svcCtx.DB, nil).Unblock(ctx, "org-1", "relay@example.com")
+	require.NoError(t, err)
+	require.True(t, sendable(t, conn, svcCtx, "c-1", "org-1"))
+
+	var blockedAt sql.NullString
+	require.NoError(t, conn.QueryRow(`SELECT blocked_at FROM contacts WHERE id = 'c-2'`).Scan(&blockedAt))
+	require.True(t, blockedAt.Valid, "the other brand's contact stays blocked")
+	blocked, err := svcCtx.DB.IsSendBlocked(ctx, db.IsSendBlockedParams{Email: "relay@example.com", OrgID: "org-2", Domain: "example.com"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, blocked, "the other brand's sends refuse its blocked contact")
 }

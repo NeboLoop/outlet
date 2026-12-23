@@ -305,7 +305,7 @@ func Send(ctx context.Context, svcCtx *svc.ServiceContext, org db.Organization, 
 		switch {
 		case errors.Is(sendErr, email.ErrSuppressed):
 			resp.Status = "suppressed"
-			resp.Message = "Not sent: the recipient bounced, complained, or is on the suppression list"
+			resp.Message = "Not sent: the recipient bounced, complained, is blocked, or is on the suppression list"
 		case errors.Is(sendErr, email.ErrOverLimit):
 			// The brand's transactional pathway is at its limit: the caller
 			// sends again once it lifts.
