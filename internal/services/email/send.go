@@ -15,8 +15,9 @@ import (
 	"github.com/outlet-sh/outlet/internal/db"
 )
 
-// ErrSuppressed means the recipient hard-bounced, complained, or is on the
-// brand's suppression list or blocked domains, so the email was not sent.
+// ErrSuppressed means the recipient hard-bounced, complained, is blocked in
+// the brand, or is on the brand's suppression list or blocked domains, so the
+// email was not sent.
 var ErrSuppressed = errors.New("recipient is suppressed")
 
 // Send delivers one email. It is the only way Outlet sends mail. A brand's

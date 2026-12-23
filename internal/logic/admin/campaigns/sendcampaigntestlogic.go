@@ -81,7 +81,7 @@ func (l *SendCampaignTestLogic) SendCampaignTest(req *types.SendCampaignTestRequ
 		l.Errorf("Campaign test to %s failed: %v", to, err)
 		switch {
 		case errors.Is(err, email.ErrSuppressed):
-			return nil, errorx.NewBadRequestError("Not sent: that address bounced, complained, or is on the suppression list.")
+			return nil, errorx.NewBadRequestError("Not sent: that address bounced, complained, is blocked, or is on the suppression list.")
 		case errors.Is(err, email.ErrInvalidMessage):
 			return nil, errorx.NewBadRequestError(err.Error())
 		}

@@ -470,6 +470,7 @@ func TestOutreachEndToEnd(t *testing.T) {
 	assert.Equal(t, "replied", h.state(got["ava@example.org"].ID, camp.CampaignID).StoppedReason)
 	assert.Equal(t, "bounced", h.state(got["ben@example.org"].ID, camp.CampaignID).StoppedReason)
 	assert.True(t, h.svc.suppressed(ctx, h.org.ID, "ben@example.org"), "a bounce goes on the suppression list")
+	assert.True(t, h.contact("ben@example.org").BlockedAt.Valid, "a permanent bounce blocks the contact, as Amazon SES's does")
 
 	// Reading again changes nothing.
 	h.svc.PollReplies(ctx)
@@ -729,6 +730,67 @@ func TestClassify(t *testing.T) {
 	assert.Equal(t, "complaint", classify(mb, parse("From: a@x.org\nSubject: Re: hi\n\nThis is spam. How did you get my email?")))
 	assert.Equal(t, "needs_review", classify(mb, parse("From: a@x.org\nSubject: Re: hi\n\nWhat's the commission?\n\nOn Tue, Sam wrote:\n> reply \"no thanks\" and I won't email again")))
 	assert.Equal(t, "bounce", classify(mb, parse("From: MAILER-DAEMON@x.org\nSubject: Undelivered\n\nfailed")))
+	report := func(action, status string) incoming {
+		return parse("From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nSubject: Delivery Status Notification\nMIME-Version: 1.0\nContent-Type: multipart/report; report-type=delivery-status; boundary=\"b1\"\n\n--b1\nContent-Type: text/plain\n\nThere was a problem delivering your message.\n--b1\nContent-Type: message/delivery-status\n\nReporting-MTA: dns; googlemail.com\n\nFinal-Recipient: rfc822; ivy@example.org\nAction: " + action + "\nStatus: " + status + "\n--b1--\n")
+	}
+	// Mail still being tried, or delivered, is no bounce and no answer.
+	assert.Equal(t, "", classify(mb, report("delayed", "4.4.7")))
+	assert.Equal(t, "", classify(mb, report("delivered", "2.0.0")))
+	// A policy refusal in the report's status is a spam block, not a bad address.
+	assert.Equal(t, "spam_block", classify(mb, report("failed", "5.7.1")))
+	assert.Equal(t, "bounce", classify(mb, report("failed", "5.1.1")))
+
+	// How lasting a bounce is: the report's status, else the first code in its text.
+	assert.Equal(t, "Permanent", bounceType(report("failed", "5.1.1")))
+	assert.Equal(t, "Transient", bounceType(report("failed", "4.2.0")))
+	assert.Equal(t, "Transient", bounceType(report("failed", "5.2.2")), "a full mailbox may empty")
+	assert.Equal(t, "Permanent", bounceType(parse("From: MAILER-DAEMON@x.org\nSubject: Undelivered\n\n550 5.1.1 The email account that you tried to reach does not exist.")))
+	assert.Equal(t, "Transient", bounceType(parse("From: MAILER-DAEMON@x.org\nSubject: Undelivered\n\n452 4.2.2 The email account that you tried to reach is over quota.")))
+	assert.Equal(t, "Undetermined", bounceType(parse("From: MAILER-DAEMON@x.org\nSubject: Undelivered\n\nfailed")))
+}
+
+// A delivery report that is not a permanent failure stops no mail to the
+// address: a delay is not even a bounce, and a soft bounce (a full mailbox)
+// is recorded as transient. Only a permanent one blocks, as with Amazon SES.
+func TestOutreachSoftBounceLeavesAddressSendable(t *testing.T) {
+	h := newHarness(t)
+	ctx := h.ctx
+	h.setup()
+	got := h.prospects(creator("fay@example.org", "Fay", "the studio vlog"), creator("gus@example.org", "Gus", "the desk tour"))
+	camp, err := h.svc.DraftOutreach(ctx, h.org, CampaignInput{Name: "C", Steps: threeSteps, ProspectIDs: []string{got["fay@example.org"].ID, got["gus@example.org"].ID}})
+	require.NoError(t, err)
+	var drafts []string
+	for _, d := range camp.Drafts {
+		drafts = append(drafts, d.MessageID)
+	}
+	_, err = h.svc.Review(ctx, h.org, "approve", drafts)
+	require.NoError(t, err)
+	h.svc.Tick(ctx)
+	fay, gus := h.mail.sentTo("fay@example.org"), h.mail.sentTo("gus@example.org")
+	require.Len(t, fay, 1)
+	require.Len(t, gus, 1)
+
+	dsn := func(box, to, action, status string) {
+		h.mail.deliver(t, box, "From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nTo: "+box+"\nSubject: Delivery Status Notification\nMessage-ID: <dsn-"+to+"@google.com>\nMIME-Version: 1.0\nContent-Type: multipart/report; report-type=delivery-status; boundary=\"b1\"\n\n--b1\nContent-Type: text/plain\n\nThere was a temporary problem delivering your message.\n--b1\nContent-Type: message/delivery-status\n\nReporting-MTA: dns; googlemail.com\n\nFinal-Recipient: rfc822; "+to+"\nAction: "+action+"\nStatus: "+status+"\n--b1--\n")
+	}
+	dsn(kaiBox(fay[0]), "fay@example.org", "delayed", "4.4.7")
+	dsn(kaiBox(gus[0]), "gus@example.org", "failed", "5.2.2")
+	h.svc.PollReplies(ctx)
+
+	// The delay: nothing recorded, the sequence carries on.
+	assert.Empty(t, h.state(got["fay@example.org"].ID, camp.CampaignID).StoppedReason, "a delay stops nothing")
+	var n int
+	require.NoError(t, h.conn.QueryRow(`SELECT COUNT(*) FROM email_bounce WHERE email_lower = 'fay@example.org'`).Scan(&n))
+	assert.Zero(t, n, "a delay is no bounce")
+	assert.False(t, h.svc.suppressed(ctx, h.org.ID, "fay@example.org"))
+
+	// The full mailbox: this outreach stops, the address stays sendable.
+	assert.Equal(t, "bounced", h.state(got["gus@example.org"].ID, camp.CampaignID).StoppedReason)
+	var kind string
+	require.NoError(t, h.conn.QueryRow(`SELECT bounce_type FROM email_bounce WHERE email_lower = 'gus@example.org'`).Scan(&kind))
+	assert.Equal(t, "Transient", kind)
+	assert.False(t, h.svc.suppressed(ctx, h.org.ID, "gus@example.org"), "a soft bounce stops no mail")
+	assert.False(t, h.contact("gus@example.org").BlockedAt.Valid)
 }
 
 // The operations behind the tools: overview, edit, classify, pause, explain.
@@ -954,6 +1016,14 @@ func TestListProspects(t *testing.T) {
 
 	_, err = h.svc.ListProspects(ctx, h.org, ProspectQuery{ListID: "nope"})
 	assert.ErrorContains(t, err, "No such outreach list")
+
+	// A contact blocked in the brand is suppressed, as every send says.
+	require.NoError(t, h.store.BlockContact(ctx, got["ivy@example.org"].ID))
+	after, err := h.svc.ListProspects(ctx, h.org, ProspectQuery{Search: "ivy"})
+	require.NoError(t, err)
+	require.Len(t, after.Prospects, 1)
+	assert.True(t, after.Prospects[0].Suppressed)
+	assert.True(t, h.svc.suppressed(ctx, h.org.ID, "ivy@example.org"))
 }
 
 // A domain keeps the records it needs; each later read says which the last

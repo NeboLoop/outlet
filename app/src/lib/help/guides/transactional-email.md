@@ -67,7 +67,7 @@ These two fields only set what the **To** and **Cc** lines show. Nothing is deli
 - Without `display_to`, the **To** line shows `to`. When the group has only Cc people, send `"display_to": []` with `display_cc`, and the email has no **To** line.
 - For someone in Bcc, send `display_to` as everyone else gets it and leave that person out of both lists. Nothing in the email then shows their address.
 
-The answer has a `message_id` and a `status`: `queued`, `sent`, `failed`, `suppressed` (the person bounced, complained or is on the suppression list, so it wasn't sent) or `limited` (over the pathway's limit; try again later).
+The answer has a `message_id` and a `status`: `queued`, `sent`, `failed`, `suppressed` (the person bounced, complained, is blocked or is on the suppression list, so it wasn't sent) or `limited` (over the pathway's limit; try again later).
 
 Outlet's **Settings** (on the **Brands** screen, under your initial at the top right), **API** tab, shows the base address and code examples in cURL, Node.js, Python, Go, PHP and SMTP.
 
@@ -104,6 +104,6 @@ The brand's **Settings**, **SMTP** tab shows these for your brand. Messages can 
 - **"Template '(slug)' not found"** or **"is inactive"**: check the slug on the **Transactional** page, and that the template is active.
 - **"Subject is required when not using a template"**: send `template_slug`, or both `subject` and `body`.
 - **"Not sent: the message is too large"**: your mail server, or Amazon SES (10 MB), doesn't take an email that size. Send smaller files, or a link to them.
-- **Status `suppressed`**: the person bounced, complained or is on your suppression list. Check **Blocklist**.
+- **Status `suppressed`**: the person bounced, complained, is blocked or is on your suppression list. Check **Blocklist**, and see [Troubleshooting](/help/troubleshooting) to unblock someone.
 - **SMTP "invalid credentials"**: the username must be the slug of the same brand the API key belongs to.
 - **Nothing arrives**: see [Troubleshooting](/help/troubleshooting).

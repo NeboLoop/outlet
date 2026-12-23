@@ -587,8 +587,10 @@ type Querier interface {
 	IsEmailGloballySuppressed(ctx context.Context, email string) (int64, error)
 	IsEmailSuppressed(ctx context.Context, arg IsEmailSuppressedParams) (int64, error)
 	// ========== SEND GATE ==========
-	// Every send checks this first: a permanent bounce or a complaint anywhere, or
-	// the brand's own suppression list or blocked domains. Transient bounces do not block.
+	// Every send checks this first: a permanent bounce or a complaint anywhere,
+	// the brand's own suppression list or blocked domains, or the brand's
+	// contact at the address blocked (no mail of any kind from that brand).
+	// Transient bounces do not block.
 	IsSendBlocked(ctx context.Context, arg IsSendBlockedParams) (int64, error)
 	ListActiveAgents(ctx context.Context) ([]ListActiveAgentsRow, error)
 	ListActiveListSubscriberEmails(ctx context.Context, listID int64) ([]string, error)
@@ -885,7 +887,8 @@ type Querier interface {
 	SuppressValidationJobResults(ctx context.Context, arg SuppressValidationJobResultsParams) (int64, error)
 	// Toggle enabled state of a rule
 	ToggleOrgRule(ctx context.Context, arg ToggleOrgRuleParams) (OrgRule, error)
-	UnblockContact(ctx context.Context, id string) error
+	// Lifts the block on one brand's contact at an address (Store.Unblock).
+	UnblockContactByEmail(ctx context.Context, arg UnblockContactByEmailParams) error
 	UnsubscribeContact(ctx context.Context, id string) error
 	UnsubscribeContactFromSequence(ctx context.Context, contactID sql.NullString) error
 	UnsubscribeFromList(ctx context.Context, arg UnsubscribeFromListParams) error

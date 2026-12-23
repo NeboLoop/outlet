@@ -128,7 +128,8 @@ FROM (
                (SELECT COUNT(*) FROM email_bounce b WHERE b.email_lower = LOWER(c.email) AND b.bounce_type = 'Permanent') +
                (SELECT COUNT(*) FROM email_complaint ec WHERE ec.email_lower = LOWER(c.email)) +
                (SELECT COUNT(*) FROM suppression_list sl WHERE sl.org_id = el.org_id AND sl.email_lower = LOWER(c.email)) +
-               (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = el.org_id AND bd.domain = LOWER(SUBSTR(c.email, INSTR(c.email, '@') + 1)))
+               (SELECT COUNT(*) FROM blocked_domains bd WHERE bd.org_id = el.org_id AND bd.domain = LOWER(SUBSTR(c.email, INSTR(c.email, '@') + 1))) +
+               (CASE WHEN c.blocked_at IS NOT NULL THEN 1 ELSE 0 END)
            ) > 0 AS INTEGER) AS suppressed
     FROM list_subscribers ls
     JOIN email_lists el ON el.id = ls.list_id AND el.kind = 'outreach'

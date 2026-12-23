@@ -972,17 +972,6 @@ func (q *Queries) SetContactVerificationToken(ctx context.Context, arg SetContac
 	return err
 }
 
-const unblockContact = `-- name: UnblockContact :exec
-UPDATE contacts
-SET blocked_at = NULL, updated_at = datetime('now')
-WHERE id = ?1
-`
-
-func (q *Queries) UnblockContact(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, unblockContact, id)
-	return err
-}
-
 const updateContactGDPR = `-- name: UpdateContactGDPR :exec
 UPDATE contacts
 SET gdpr_consent = ?1,
