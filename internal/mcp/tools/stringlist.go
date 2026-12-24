@@ -45,14 +45,17 @@ func (l *StringList) UnmarshalJSON(b []byte) error {
 }
 
 // inputSchema is a tool's input schema, with each StringList field accepting
-// an array or a string. A tool whose input has a StringList field sets its
-// InputSchema from this; the schema the SDK infers by itself allows only an
-// array there.
+// an array or a string, and each Flag field a boolean or a string. A tool
+// whose input has such a field sets its InputSchema from this; the schema
+// the SDK infers by itself allows only an array, or only a boolean, there.
 func inputSchema[T any]() *jsonschema.Schema {
 	s, err := jsonschema.For[T](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[StringList](): {
 			Types: []string{"null", "array", "string"},
 			Items: &jsonschema.Schema{Type: "string"},
+		},
+		reflect.TypeFor[Flag](): {
+			Types: []string{"null", "boolean", "string"},
 		},
 	}})
 	if err != nil {

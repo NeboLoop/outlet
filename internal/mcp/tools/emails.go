@@ -109,7 +109,7 @@ type EmailInput struct {
 	ExitTags     StringList `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"] (a comma-separated string works too): when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
 
 	// New subscribers only (sequence.update)
-	NewSubscribersOnly *bool `json:"new_subscribers_only,omitempty" jsonschema:"Start the sequence only for people who join its list from the moment it is turned on: everyone on the list then never starts it, by a rule or by hand (sequence.update; false clears). The moment is its new_since, stamped when it is turned on with this set"`
+	NewSubscribersOnly *Flag `json:"new_subscribers_only,omitempty" jsonschema:"Start the sequence only for people who join its list from the moment it is turned on: everyone on the list then never starts it, by a rule or by hand (sequence.update; false clears; \"true\" or \"false\" works too). The moment is its new_since, stamped when it is turned on with this set"`
 
 	// Template fields
 	SequenceID string `json:"sequence_id,omitempty" jsonschema:"Sequence ID (template.create, template.list, enrollment, entry_rule)"`
@@ -1201,8 +1201,9 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 	}
 	// New subscribers only needs a list to join: checked before anything is
 	// saved, so a refusal changes nothing.
-	if input.NewSubscribersOnly != nil {
-		if err := email.CheckNewSubscribersOnly(sequenceType, seq.ListID, *input.NewSubscribersOnly); err != nil {
+	newSubscribersOnly := input.NewSubscribersOnly.Bool()
+	if newSubscribersOnly != nil {
+		if err := email.CheckNewSubscribersOnly(sequenceType, seq.ListID, *newSubscribersOnly); err != nil {
 			return nil, nil, mcpctx.NewValidationError(err.Error(), "new_subscribers_only")
 		}
 	}
@@ -1222,7 +1223,7 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		IsActive:     sql.NullInt64{Int64: boolToInt64(active), Valid: true},
 		SendHour:     seq.SendHour,
 		SendTimezone: seq.SendTimezone,
-	}, input.NewSubscribersOnly, setExitTags)
+	}, newSubscribersOnly, setExitTags)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to update sequence: %w", err)
 	}
