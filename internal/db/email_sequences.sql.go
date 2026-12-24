@@ -234,7 +234,7 @@ func (q *Queries) CreateEmailClick(ctx context.Context, arg CreateEmailClickPara
 const createSequence = `-- name: CreateSequence :one
 INSERT INTO email_sequences (id, org_id, list_id, slug, name, trigger_event, is_active, sequence_type, send_hour, created_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 'lifecycle'), NULL, datetime('now'))
-RETURNING id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, authored_by
+RETURNING id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, created_at, on_completion_sequence_id, approval_mode, window_start_hour, window_end_hour, track_opens, track_clicks, exit_tags, new_subscribers_only, new_since, authored_by
 `
 
 type CreateSequenceParams struct {
@@ -281,6 +281,8 @@ func (q *Queries) CreateSequence(ctx context.Context, arg CreateSequenceParams) 
 		&i.TrackOpens,
 		&i.TrackClicks,
 		&i.ExitTags,
+		&i.NewSubscribersOnly,
+		&i.NewSince,
 		&i.AuthoredBy,
 	)
 	return i, err
@@ -903,7 +905,8 @@ func (q *Queries) GetPendingEmails(ctx context.Context, claimToken sql.NullStrin
 }
 
 const getSequenceByID = `-- name: GetSequenceByID :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags,
+       new_subscribers_only, new_since
 FROM email_sequences
 WHERE id = ?1
 `
@@ -922,6 +925,8 @@ type GetSequenceByIDRow struct {
 	OnCompletionSequenceID sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt              sql.NullString `json:"created_at"`
 	ExitTags               string         `json:"exit_tags"`
+	NewSubscribersOnly     int64          `json:"new_subscribers_only"`
+	NewSince               sql.NullString `json:"new_since"`
 }
 
 func (q *Queries) GetSequenceByID(ctx context.Context, id string) (GetSequenceByIDRow, error) {
@@ -941,6 +946,8 @@ func (q *Queries) GetSequenceByID(ctx context.Context, id string) (GetSequenceBy
 		&i.OnCompletionSequenceID,
 		&i.CreatedAt,
 		&i.ExitTags,
+		&i.NewSubscribersOnly,
+		&i.NewSince,
 	)
 	return i, err
 }
@@ -1039,7 +1046,8 @@ func (q *Queries) GetSequenceByListAndTrigger(ctx context.Context, arg GetSequen
 
 const getSequenceByOrgAndSlug = `-- name: GetSequenceByOrgAndSlug :one
 
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags,
+       new_since
 FROM email_sequences
 WHERE org_id = ?1 AND slug = ?2
 `
@@ -1063,6 +1071,7 @@ type GetSequenceByOrgAndSlugRow struct {
 	OnCompletionSequenceID sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt              sql.NullString `json:"created_at"`
 	ExitTags               string         `json:"exit_tags"`
+	NewSince               sql.NullString `json:"new_since"`
 }
 
 // SDK Sequence queries
@@ -1083,6 +1092,7 @@ func (q *Queries) GetSequenceByOrgAndSlug(ctx context.Context, arg GetSequenceBy
 		&i.OnCompletionSequenceID,
 		&i.CreatedAt,
 		&i.ExitTags,
+		&i.NewSince,
 	)
 	return i, err
 }
@@ -1540,6 +1550,7 @@ func (q *Queries) ListSequencesByList(ctx context.Context, listID sql.NullInt64)
 const listSequencesByOrg = `-- name: ListSequencesByOrg :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
        es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
+       es.new_subscribers_only, es.new_since,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -1563,6 +1574,8 @@ type ListSequencesByOrgRow struct {
 	OnCompletionSequenceID   sql.NullString `json:"on_completion_sequence_id"`
 	CreatedAt                sql.NullString `json:"created_at"`
 	ExitTags                 string         `json:"exit_tags"`
+	NewSubscribersOnly       int64          `json:"new_subscribers_only"`
+	NewSince                 sql.NullString `json:"new_since"`
 	ListName                 sql.NullString `json:"list_name"`
 	ListSlug                 sql.NullString `json:"list_slug"`
 	OnCompletionSequenceName sql.NullString `json:"on_completion_sequence_name"`
@@ -1591,6 +1604,8 @@ func (q *Queries) ListSequencesByOrg(ctx context.Context, orgID sql.NullString) 
 			&i.OnCompletionSequenceID,
 			&i.CreatedAt,
 			&i.ExitTags,
+			&i.NewSubscribersOnly,
+			&i.NewSince,
 			&i.ListName,
 			&i.ListSlug,
 			&i.OnCompletionSequenceName,
@@ -1876,6 +1891,31 @@ func (q *Queries) SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTa
 	return err
 }
 
+const setSequenceNewSubscribersOnly = `-- name: SetSequenceNewSubscribersOnly :one
+UPDATE email_sequences
+SET new_subscribers_only = ?1,
+    new_since = CASE WHEN ?1 = 0 THEN NULL
+                     WHEN is_active = 1 THEN COALESCE(new_since, datetime('now'))
+                     ELSE new_since END
+WHERE id = ?2
+RETURNING new_since
+`
+
+type SetSequenceNewSubscribersOnlyParams struct {
+	NewSubscribersOnly int64  `json:"new_subscribers_only"`
+	ID                 string `json:"id"`
+}
+
+// new_subscribers_only on (1) or off (0). On, a sequence that is on is
+// stamped now (new_since) unless it has its moment already; one that is off
+// is stamped when it is turned on (UpdateSequence). Off clears the moment.
+func (q *Queries) SetSequenceNewSubscribersOnly(ctx context.Context, arg SetSequenceNewSubscribersOnlyParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, setSequenceNewSubscribersOnly, arg.NewSubscribersOnly, arg.ID)
+	var new_since sql.NullString
+	err := row.Scan(&new_since)
+	return new_since, err
+}
+
 const setStepTagCondition = `-- name: SetStepTagCondition :exec
 UPDATE email_templates SET send_if_tag = ?1, send_unless_tag = ?2
 WHERE id = ?3
@@ -1951,7 +1991,8 @@ func (q *Queries) UpdateContactSequencePosition(ctx context.Context, arg UpdateC
 
 const updateSequence = `-- name: UpdateSequence :exec
 UPDATE email_sequences
-SET name = ?1, trigger_event = ?2, is_active = ?3, send_hour = ?4, send_timezone = ?5, sequence_type = COALESCE(?6, sequence_type), on_completion_sequence_id = ?7, list_id = COALESCE(?8, list_id)
+SET name = ?1, trigger_event = ?2, is_active = ?3, send_hour = ?4, send_timezone = ?5, sequence_type = COALESCE(?6, sequence_type), on_completion_sequence_id = ?7, list_id = COALESCE(?8, list_id),
+    new_since = CASE WHEN new_subscribers_only = 1 AND ?3 = 1 THEN COALESCE(new_since, datetime('now')) ELSE new_since END
 WHERE id = ?9
 `
 
@@ -1967,6 +2008,8 @@ type UpdateSequenceParams struct {
 	ID                     string         `json:"id"`
 }
 
+// Turning on a sequence for new subscribers only stamps new_since, the moment
+// from which it starts, once: turned off and on again it keeps it.
 func (q *Queries) UpdateSequence(ctx context.Context, arg UpdateSequenceParams) error {
 	_, err := q.db.ExecContext(ctx, updateSequence,
 		arg.Name,

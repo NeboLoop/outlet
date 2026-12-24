@@ -65,11 +65,13 @@ WHERE id = sqlc.arg(id);
 -- Never reactivates an unsubscribed subscriber: that one stays unsubscribed
 -- (status 'unsubscribed' comes back). Only a fresh double opt-in
 -- confirmation (SubscribeToListPending, then ConfirmListSubscription)
--- subscribes them again.
+-- subscribes them again. A new subscription starts at subscribed_at when
+-- given (when the person signed up with the caller), else now; an existing
+-- one keeps its own.
 INSERT INTO list_subscribers (
     id, list_id, contact_id, status, subscribed_at
 ) VALUES (
-    sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'active', datetime('now')
+    sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'active', COALESCE(CAST(sqlc.narg(subscribed_at) AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE WHEN list_subscribers.status = 'unsubscribed' THEN 'unsubscribed' ELSE 'active' END,
@@ -112,11 +114,13 @@ WHERE list_id = sqlc.arg(list_id)
   AND (sqlc.arg(filter_status) IS NULL OR sqlc.arg(filter_status) = '' OR status = sqlc.arg(filter_status));
 
 -- name: SubscribeToListPending :one
+-- A new subscription starts at subscribed_at when given, else now (as
+-- SubscribeToList); an existing one keeps its own.
 INSERT INTO list_subscribers (
-    id, list_id, contact_id, status, verification_token, verification_sent_at
+    id, list_id, contact_id, status, verification_token, verification_sent_at, subscribed_at
 ) VALUES (
     sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'pending',
-    sqlc.arg(verification_token), datetime('now')
+    sqlc.arg(verification_token), datetime('now'), COALESCE(CAST(sqlc.narg(subscribed_at) AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE

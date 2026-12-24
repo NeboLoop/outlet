@@ -93,6 +93,8 @@ func (l *ListSequencesLogic) ListSequences() (resp *types.SequenceListResponse, 
 			OnCompletionSequenceId:   onCompletionSequenceId,
 			OnCompletionSequenceName: onCompletionSequenceName,
 			ExitTags:                 email.ExitTags(row.ExitTags),
+			NewSubscribersOnly:       row.NewSubscribersOnly == 1,
+			NewSince:                 row.NewSince.String,
 			CreatedAt:                utils.FormatNullString(row.CreatedAt),
 		})
 	}

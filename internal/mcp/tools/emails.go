@@ -108,6 +108,9 @@ type EmailInput struct {
 	Active       *bool      `json:"active,omitempty" jsonschema:"Whether resource is active"`
 	ExitTags     StringList `json:"exit_tags,omitempty" jsonschema:"Tags that end a contact's run of the sequence, such as [\"customer\"] (a comma-separated string works too): when one is added to a contact their run stops (stopped_reason tag: customer) and its waiting emails are cancelled, and a contact who has one is not started on it (sequence.create, sequence.update; [] clears)"`
 
+	// New subscribers only (sequence.update)
+	NewSubscribersOnly *bool `json:"new_subscribers_only,omitempty" jsonschema:"Start the sequence only for people who join its list from the moment it is turned on: everyone on the list then never starts it, by a rule or by hand (sequence.update; false clears). The moment is its new_since, stamped when it is turned on with this set"`
+
 	// Template fields
 	SequenceID string `json:"sequence_id,omitempty" jsonschema:"Sequence ID (template.create, template.list, enrollment, entry_rule)"`
 	Subject    string `json:"subject,omitempty" jsonschema:"Email subject line (template)"`
@@ -182,7 +185,8 @@ SEQUENCE RESOURCE:
 - sequence.create: Create a sequence (requires: name, list_id; optional: exit_tags)
 - sequence.list: List sequences (optional: list_id filter)
 - sequence.get: Get a sequence with its emails (requires: id)
-- sequence.update: Update a sequence (requires: id; optional: name, trigger_event, sequence_type, active, exit_tags)
+- sequence.update: Update a sequence (requires: id; optional: name, trigger_event, sequence_type, active, exit_tags, new_subscribers_only)
+A sequence for new subscribers only starts only for people whose subscription to its list began at or after its new_since: the moment it was turned on with the setting, stamped then and kept while it is turned off and on again. Everyone on the list before then never starts it, by a rule or by hand. sequence.get shows new_subscribers_only and new_since.
 - sequence.delete: Delete a sequence (requires: id)
 - sequence.stats: Get sequence statistics (requires: id)
 
@@ -226,6 +230,7 @@ Examples:
   email(resource: list, action: add_field, id: "1", field_key: "plan", name: "Plan", field_type: "dropdown", options: ["Free", "Pro"])
   email(resource: sequence, action: create, name: "Welcome Series", list_id: "1")
   email(resource: sequence, action: update, id: "uuid", exit_tags: ["customer"])
+  email(resource: sequence, action: update, id: "uuid", active: true, new_subscribers_only: true)
   email(resource: enrollment, action: enroll, sequence_id: "uuid", contact_id: "uuid", variables: {"plan": "pro"}, language: "es")
   email(resource: template, action: update, id: "uuid", send_unless_tag: "customer")
   email(resource: translation, action: set, template_id: "uuid", language: "es", subject: "Bienvenido", html_body: "<p>Hola {{first_name}}</p>")
@@ -915,6 +920,8 @@ type SequenceGetOutput struct {
 	SequenceType string          `json:"sequence_type"`
 	Active       bool            `json:"active"`
 	ExitTags     []string        `json:"exit_tags"`
+	NewOnly      bool            `json:"new_subscribers_only"`
+	NewSince     string          `json:"new_since"` // when it was turned on for new subscribers only (UTC); "" until then
 	Emails       []SequenceEmail `json:"emails"`
 }
 
@@ -927,6 +934,8 @@ type SequenceUpdateOutput struct {
 	SequenceType string   `json:"sequence_type"`
 	Active       bool     `json:"active"`
 	ExitTags     []string `json:"exit_tags"`
+	NewOnly      bool     `json:"new_subscribers_only"`
+	NewSince     string   `json:"new_since"` // when it was turned on for new subscribers only (UTC); "" until then
 	Updated      bool     `json:"updated"`
 }
 
@@ -1137,6 +1146,8 @@ func handleSequenceGet(ctx context.Context, toolCtx *mcpctx.ToolContext, input E
 		SequenceType: seq.SequenceType.String,
 		Active:       int64ToBool(seq.IsActive),
 		ExitTags:     email.ExitTags(seq.ExitTags),
+		NewOnly:      seq.NewSubscribersOnly == 1,
+		NewSince:     seq.NewSince.String,
 		Emails:       emails,
 	}, nil
 }
@@ -1188,6 +1199,13 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 			return nil, nil, err
 		}
 	}
+	// New subscribers only needs a list to join: checked before anything is
+	// saved, so a refusal changes nothing.
+	if input.NewSubscribersOnly != nil {
+		if err := email.CheckNewSubscribersOnly(sequenceType, seq.ListID, *input.NewSubscribersOnly); err != nil {
+			return nil, nil, mcpctx.NewValidationError(err.Error(), "new_subscribers_only")
+		}
+	}
 
 	err = toolCtx.DB().UpdateSequence(ctx, db.UpdateSequenceParams{
 		ID:           input.ID,
@@ -1207,6 +1225,16 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 			return nil, nil, err
 		}
 	}
+	if input.NewSubscribersOnly != nil {
+		if _, err := email.SetNewSubscribersOnly(ctx, toolCtx.DB(), seq.ID, *input.NewSubscribersOnly); err != nil {
+			return nil, nil, err
+		}
+	}
+	// As kept, new_since stamped when it was turned on with the setting.
+	saved, err := toolCtx.DB().GetSequenceByID(ctx, seq.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read the sequence back: %w", err)
+	}
 
 	return nil, SequenceUpdateOutput{
 		ID:           input.ID,
@@ -1216,6 +1244,8 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		SequenceType: sequenceType,
 		Active:       active,
 		ExitTags:     exitTags,
+		NewOnly:      saved.NewSubscribersOnly == 1,
+		NewSince:     saved.NewSince.String,
 		Updated:      true,
 	}, nil
 }

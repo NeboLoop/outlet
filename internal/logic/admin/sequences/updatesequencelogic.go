@@ -7,6 +7,7 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
@@ -121,6 +122,14 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		}
 	}
 
+	// New subscribers only needs a list to join: checked before anything is
+	// saved, so a refusal changes nothing.
+	if req.NewSubscribersOnly != nil {
+		if err := email.CheckNewSubscribersOnly(sequenceType.String, listID, *req.NewSubscribersOnly); err != nil {
+			return nil, errorx.NewBadRequestError(err.Error())
+		}
+	}
+
 	err = l.svcCtx.DB.UpdateSequence(l.ctx, db.UpdateSequenceParams{
 		ID:                     req.Id,
 		Name:                   name,
@@ -141,6 +150,16 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		if exitTags, err = email.SetExitTags(l.ctx, l.svcCtx.DB, sequence.ID, *req.ExitTags); err != nil {
 			return nil, err
 		}
+	}
+	if req.NewSubscribersOnly != nil {
+		if _, err := email.SetNewSubscribersOnly(l.ctx, l.svcCtx.DB, sequence.ID, *req.NewSubscribersOnly); err != nil {
+			return nil, err
+		}
+	}
+	// As kept, new_since stamped when it was turned on with the setting.
+	saved, err := l.svcCtx.DB.GetSequenceByID(l.ctx, sequence.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	var listIDStr string
@@ -195,6 +214,8 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		OnCompletionSequenceId:   respOnCompletionSequenceId,
 		OnCompletionSequenceName: respOnCompletionSequenceName,
 		ExitTags:                 exitTags,
+		NewSubscribersOnly:       saved.NewSubscribersOnly == 1,
+		NewSince:                 saved.NewSince.String,
 		CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 	}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"time"
 
 	"github.com/outlet-sh/outlet/internal/db"
 	"github.com/outlet-sh/outlet/internal/middleware"
@@ -50,6 +51,10 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 		return &types.Response{Success: false, Message: "List slug is required"}, nil
 	}
 	lang, err := emailsvc.NormalizeLanguage(req.Language)
+	if err != nil {
+		return &types.Response{Success: false, Message: err.Error()}, nil
+	}
+	subscribedAt, err := subscriptionStart(req.SubscribedAt, time.Now())
 	if err != nil {
 		return &types.Response{Success: false, Message: err.Error()}, nil
 	}
@@ -139,6 +144,7 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 			ListID:            list.ID,
 			ContactID:         contact.ID,
 			VerificationToken: sql.NullString{String: verificationToken, Valid: true},
+			SubscribedAt:      subscribedAt,
 		})
 		if err != nil {
 			l.Errorf("Failed to add subscriber: %v", err)
@@ -278,9 +284,10 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 
 	// Add subscriber to list (immediate active)
 	subscriber, err := l.svcCtx.DB.SubscribeToList(l.ctx, db.SubscribeToListParams{
-		ID:        uuid.New().String(),
-		ListID:    list.ID,
-		ContactID: contact.ID,
+		ID:           uuid.New().String(),
+		ListID:       list.ID,
+		ContactID:    contact.ID,
+		SubscribedAt: subscribedAt,
 	})
 	if err != nil {
 		l.Errorf("Failed to add subscriber: %v", err)
@@ -311,6 +318,24 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 
 	l.Infof("Subscribed: org=%s email=%s list=%s", orgID, req.Email, req.Slug)
 	return &types.Response{Success: true, Message: "Subscribed"}, nil
+}
+
+// subscriptionStart is when a new subscription starts, as the database
+// keeps it (UTC): the subscribe's subscribed_at (RFC 3339, when the person
+// signed up with the caller), never later than now; none (NULL, now) when it
+// is not given.
+func subscriptionStart(subscribedAt string, now time.Time) (sql.NullString, error) {
+	if strings.TrimSpace(subscribedAt) == "" {
+		return sql.NullString{}, nil
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(subscribedAt))
+	if err != nil {
+		return sql.NullString{}, fmt.Errorf("subscribed_at must be an RFC 3339 time, such as 2026-03-01T09:30:00Z")
+	}
+	if at.After(now) {
+		at = now
+	}
+	return sql.NullString{String: at.UTC().Format(emailsvc.TimeLayout), Valid: true}, nil
 }
 
 // replaceEmailVariables replaces template variables in email content

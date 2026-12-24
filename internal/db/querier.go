@@ -860,6 +860,10 @@ type Querier interface {
 	SetSequenceActive(ctx context.Context, arg SetSequenceActiveParams) error
 	// exit_tags is a JSON array of the tags that end a contact's run of it.
 	SetSequenceExitTags(ctx context.Context, arg SetSequenceExitTagsParams) error
+	// new_subscribers_only on (1) or off (0). On, a sequence that is on is
+	// stamped now (new_since) unless it has its moment already; one that is off
+	// is stamped when it is turned on (UpdateSequence). Off clears the moment.
+	SetSequenceNewSubscribersOnly(ctx context.Context, arg SetSequenceNewSubscribersOnlyParams) (sql.NullString, error)
 	SetSequenceStateMailbox(ctx context.Context, arg SetSequenceStateMailboxParams) error
 	// The step is sent only to a contact who has send_if_tag and not to one who
 	// has send_unless_tag; '' is no condition.
@@ -876,8 +880,12 @@ type Querier interface {
 	// Never reactivates an unsubscribed subscriber: that one stays unsubscribed
 	// (status 'unsubscribed' comes back). Only a fresh double opt-in
 	// confirmation (SubscribeToListPending, then ConfirmListSubscription)
-	// subscribes them again.
+	// subscribes them again. A new subscription starts at subscribed_at when
+	// given (when the person signed up with the caller), else now; an existing
+	// one keeps its own.
 	SubscribeToList(ctx context.Context, arg SubscribeToListParams) (ListSubscriber, error)
+	// A new subscription starts at subscribed_at when given, else now (as
+	// SubscribeToList); an existing one keeps its own.
 	SubscribeToListPending(ctx context.Context, arg SubscribeToListPendingParams) (ListSubscriber, error)
 	// The sends counted for a domain's mailboxes in their pool, every day kept.
 	SumDomainSendCounts(ctx context.Context, arg SumDomainSendCountsParams) (int64, error)
@@ -939,6 +947,8 @@ type Querier interface {
 	UpdateRuleValidation(ctx context.Context, arg UpdateRuleValidationParams) error
 	UpdateSDKContact(ctx context.Context, arg UpdateSDKContactParams) (Contact, error)
 	UpdateSendingPathway(ctx context.Context, arg UpdateSendingPathwayParams) error
+	// Turning on a sequence for new subscribers only stamps new_since, the moment
+	// from which it starts, once: turned off and on again it keeps it.
 	UpdateSequence(ctx context.Context, arg UpdateSequenceParams) error
 	UpdateTemplate(ctx context.Context, arg UpdateTemplateParams) error
 	UpdateTransactionalEmail(ctx context.Context, arg UpdateTransactionalEmailParams) (TransactionalEmail, error)

@@ -1015,7 +1015,7 @@ const subscribeToList = `-- name: SubscribeToList :one
 INSERT INTO list_subscribers (
     id, list_id, contact_id, status, subscribed_at
 ) VALUES (
-    ?1, ?2, ?3, 'active', datetime('now')
+    ?1, ?2, ?3, 'active', COALESCE(CAST(?4 AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE WHEN list_subscribers.status = 'unsubscribed' THEN 'unsubscribed' ELSE 'active' END,
@@ -1024,17 +1024,25 @@ RETURNING id, list_id, contact_id, status, verification_token, verification_sent
 `
 
 type SubscribeToListParams struct {
-	ID        string `json:"id"`
-	ListID    int64  `json:"list_id"`
-	ContactID string `json:"contact_id"`
+	ID           string         `json:"id"`
+	ListID       int64          `json:"list_id"`
+	ContactID    string         `json:"contact_id"`
+	SubscribedAt sql.NullString `json:"subscribed_at"`
 }
 
 // Never reactivates an unsubscribed subscriber: that one stays unsubscribed
 // (status 'unsubscribed' comes back). Only a fresh double opt-in
 // confirmation (SubscribeToListPending, then ConfirmListSubscription)
-// subscribes them again.
+// subscribes them again. A new subscription starts at subscribed_at when
+// given (when the person signed up with the caller), else now; an existing
+// one keeps its own.
 func (q *Queries) SubscribeToList(ctx context.Context, arg SubscribeToListParams) (ListSubscriber, error) {
-	row := q.db.QueryRowContext(ctx, subscribeToList, arg.ID, arg.ListID, arg.ContactID)
+	row := q.db.QueryRowContext(ctx, subscribeToList,
+		arg.ID,
+		arg.ListID,
+		arg.ContactID,
+		arg.SubscribedAt,
+	)
 	var i ListSubscriber
 	err := row.Scan(
 		&i.ID,
@@ -1052,10 +1060,10 @@ func (q *Queries) SubscribeToList(ctx context.Context, arg SubscribeToListParams
 
 const subscribeToListPending = `-- name: SubscribeToListPending :one
 INSERT INTO list_subscribers (
-    id, list_id, contact_id, status, verification_token, verification_sent_at
+    id, list_id, contact_id, status, verification_token, verification_sent_at, subscribed_at
 ) VALUES (
     ?1, ?2, ?3, 'pending',
-    ?4, datetime('now')
+    ?4, datetime('now'), COALESCE(CAST(?5 AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE
@@ -1079,14 +1087,18 @@ type SubscribeToListPendingParams struct {
 	ListID            int64          `json:"list_id"`
 	ContactID         string         `json:"contact_id"`
 	VerificationToken sql.NullString `json:"verification_token"`
+	SubscribedAt      sql.NullString `json:"subscribed_at"`
 }
 
+// A new subscription starts at subscribed_at when given, else now (as
+// SubscribeToList); an existing one keeps its own.
 func (q *Queries) SubscribeToListPending(ctx context.Context, arg SubscribeToListPendingParams) (ListSubscriber, error) {
 	row := q.db.QueryRowContext(ctx, subscribeToListPending,
 		arg.ID,
 		arg.ListID,
 		arg.ContactID,
 		arg.VerificationToken,
+		arg.SubscribedAt,
 	)
 	var i ListSubscriber
 	err := row.Scan(

@@ -1,5 +1,6 @@
 -- name: GetSequenceByID :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags,
+       new_subscribers_only, new_since
 FROM email_sequences
 WHERE id = sqlc.arg(id);
 
@@ -29,6 +30,7 @@ ORDER BY created_at;
 -- name: ListSequencesByOrg :many
 SELECT es.id, es.org_id, es.list_id, es.slug, es.name, es.trigger_event, es.is_active,
        es.send_hour, es.send_timezone, es.sequence_type, es.on_completion_sequence_id, es.created_at, es.exit_tags,
+       es.new_subscribers_only, es.new_since,
        el.name as list_name, el.slug as list_slug,
        ocs.name as on_completion_sequence_name
 FROM email_sequences es
@@ -55,9 +57,24 @@ VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(list_id), sqlc.arg(slug), sqlc.
 RETURNING *;
 
 -- name: UpdateSequence :exec
+-- Turning on a sequence for new subscribers only stamps new_since, the moment
+-- from which it starts, once: turned off and on again it keeps it.
 UPDATE email_sequences
-SET name = sqlc.arg(name), trigger_event = sqlc.arg(trigger_event), is_active = sqlc.arg(is_active), send_hour = sqlc.arg(send_hour), send_timezone = sqlc.arg(send_timezone), sequence_type = COALESCE(sqlc.arg(sequence_type), sequence_type), on_completion_sequence_id = sqlc.arg(on_completion_sequence_id), list_id = COALESCE(sqlc.arg(list_id), list_id)
+SET name = sqlc.arg(name), trigger_event = sqlc.arg(trigger_event), is_active = sqlc.arg(is_active), send_hour = sqlc.arg(send_hour), send_timezone = sqlc.arg(send_timezone), sequence_type = COALESCE(sqlc.arg(sequence_type), sequence_type), on_completion_sequence_id = sqlc.arg(on_completion_sequence_id), list_id = COALESCE(sqlc.arg(list_id), list_id),
+    new_since = CASE WHEN new_subscribers_only = 1 AND sqlc.arg(is_active) = 1 THEN COALESCE(new_since, datetime('now')) ELSE new_since END
 WHERE id = sqlc.arg(id);
+
+-- name: SetSequenceNewSubscribersOnly :one
+-- new_subscribers_only on (1) or off (0). On, a sequence that is on is
+-- stamped now (new_since) unless it has its moment already; one that is off
+-- is stamped when it is turned on (UpdateSequence). Off clears the moment.
+UPDATE email_sequences
+SET new_subscribers_only = sqlc.arg(new_subscribers_only),
+    new_since = CASE WHEN sqlc.arg(new_subscribers_only) = 0 THEN NULL
+                     WHEN is_active = 1 THEN COALESCE(new_since, datetime('now'))
+                     ELSE new_since END
+WHERE id = sqlc.arg(id)
+RETURNING new_since;
 
 -- name: SetSequenceExitTags :exec
 -- exit_tags is a JSON array of the tags that end a contact's run of it.
@@ -311,7 +328,8 @@ ORDER BY eq.scheduled_for DESC;
 -- SDK Sequence queries
 
 -- name: GetSequenceByOrgAndSlug :one
-SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags
+SELECT id, org_id, list_id, slug, name, trigger_event, is_active, send_hour, send_timezone, sequence_type, on_completion_sequence_id, created_at, exit_tags,
+       new_since
 FROM email_sequences
 WHERE org_id = sqlc.arg(org_id) AND slug = sqlc.arg(slug);
 

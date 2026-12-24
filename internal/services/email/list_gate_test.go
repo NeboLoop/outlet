@@ -65,11 +65,11 @@ func TestTagRuleStartsOnlyTheListsSubscribers(t *testing.T) {
 		t.Error("a start by ID enrolled a contact not on the list")
 	}
 
-	reason, err := StartRefusal(ctx, store, "bo", "lifecycle", sql.NullInt64{Int64: 1, Valid: true}, "")
+	reason, err := StartRefusal(ctx, store, "bo", "lifecycle", sql.NullInt64{Int64: 1, Valid: true}, "", sql.NullString{})
 	if err != nil || reason != NotSubscribed {
 		t.Fatalf("refusal for a non-subscriber: %q, %v", reason, err)
 	}
-	if reason, err := StartRefusal(ctx, store, "bo", "outreach", sql.NullInt64{Int64: 1, Valid: true}, ""); err != nil || reason != "" {
+	if reason, err := StartRefusal(ctx, store, "bo", "outreach", sql.NullInt64{Int64: 1, Valid: true}, "", sql.NullString{}); err != nil || reason != "" {
 		t.Fatalf("an outreach sequence is not held to list subscription: %q, %v", reason, err)
 	}
 }

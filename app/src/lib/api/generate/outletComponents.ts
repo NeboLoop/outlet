@@ -2532,6 +2532,8 @@ export interface SequenceInfo {
 	on_completion_sequence_name?: string // Name of the chained sequence
 	entry_rules?: Array<EntryRuleInfo>
 	exit_tags: Array<string> // Tags that end a contact's run of it when added to them
+	new_subscribers_only: boolean // Starts only for people who joined its list since new_since
+	new_since: string // When it was turned on for new subscribers only (UTC); "" until then
 	created_at: string
 }
 
@@ -2601,6 +2603,7 @@ export interface SubscribeRequest {
 	name?: string
 	custom_fields?: { [key: string]: string }
 	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
+	subscribed_at?: string // RFC 3339: when the person signed up with you; a new subscription starts then (never later than now), an existing one keeps its own
 }
 export interface SubscribeRequestParams {
 }
@@ -2965,6 +2968,7 @@ export interface UpdateSequenceRequest {
 	send_timezone?: string // Timezone for send_hour
 	on_completion_sequence_id?: string // Chain to another sequence (null to clear)
 	exit_tags?: Array<string> // Tags that end a contact's run of it when added to them, e.g. ["customer"]; [] clears, omitted keeps
+	new_subscribers_only?: boolean // Start only for people who join its list from the moment it is turned on; false clears, omitted keeps
 }
 export interface UpdateSequenceRequestParams {
 }

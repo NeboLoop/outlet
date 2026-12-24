@@ -2395,7 +2395,9 @@ type SequenceInfo struct {
 	OnCompletionSequenceId   string          `json:"on_completion_sequence_id,optional"`   // Chain to another sequence on completion
 	OnCompletionSequenceName string          `json:"on_completion_sequence_name,optional"` // Name of the chained sequence
 	EntryRules               []EntryRuleInfo `json:"entry_rules,optional"`
-	ExitTags                 []string        `json:"exit_tags"` // Tags that end a contact's run of it when added to them
+	ExitTags                 []string        `json:"exit_tags"`            // Tags that end a contact's run of it when added to them
+	NewSubscribersOnly       bool            `json:"new_subscribers_only"` // Starts only for people who joined its list since new_since
+	NewSince                 string          `json:"new_since"`            // When it was turned on for new subscribers only (UTC); "" until then
 	CreatedAt                string          `json:"created_at"`
 }
 
@@ -2461,7 +2463,8 @@ type SubscribeRequest struct {
 	Email        string            `json:"email"`
 	Name         string            `json:"name,optional"`
 	CustomFields map[string]string `json:"custom_fields,optional"`
-	Language     string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation
+	Language     string            `json:"language,optional"`      // BCP 47 tag (es, pt-BR): picks each email's translation
+	SubscribedAt string            `json:"subscribed_at,optional"` // RFC 3339: when the person signed up with you; a new subscription starts then (never later than now), an existing one keeps its own
 }
 
 type SubscriberActionRequest struct {
@@ -2804,6 +2807,7 @@ type UpdateSequenceRequest struct {
 	SendTimezone           string    `json:"send_timezone,optional"`             // Timezone for send_hour
 	OnCompletionSequenceId *string   `json:"on_completion_sequence_id,optional"` // Chain to another sequence (null to clear)
 	ExitTags               *[]string `json:"exit_tags,optional"`                 // Tags that end a contact's run of it when added to them, e.g. ["customer"]; [] clears, omitted keeps
+	NewSubscribersOnly     *bool     `json:"new_subscribers_only,optional"`      // Start only for people who join its list from the moment it is turned on; false clears, omitted keeps
 }
 
 type UpdateSettingsResponse struct {

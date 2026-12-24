@@ -317,9 +317,12 @@ const NotSubscribed = "the contact is not subscribed to the sequence's list"
 // its list: the contact must hold an active subscription to it (not
 // unsubscribed, not waiting on a double opt-in confirmation), so a tag, a
 // rule or a hand enrollment never mails someone who never subscribed. A
-// sequence on no list has no list to check. Outreach sequences mail
-// prospects and keep their own rules (queueOutreach and its gate).
-func StartRefusal(ctx context.Context, store *db.Store, contactID, sequenceType string, listID sql.NullInt64, exitTags string) (string, error) {
+// sequence for new subscribers only (newSince, the moment it was turned on
+// with the setting) also refuses a contact whose subscription began before
+// then (JoinedBefore). A sequence on no list has no list to check. Outreach
+// sequences mail prospects and keep their own rules (queueOutreach and its
+// gate).
+func StartRefusal(ctx context.Context, store *db.Store, contactID, sequenceType string, listID sql.NullInt64, exitTags string, newSince sql.NullString) (string, error) {
 	if tag := HeldExitTag(ctx, store, contactID, exitTags); tag != "" {
 		return fmt.Sprintf("the contact has the tag %q, which ends this sequence", tag), nil
 	}
@@ -335,6 +338,9 @@ func StartRefusal(ctx context.Context, store *db.Store, contactID, sequenceType 
 	}
 	if sub.Status.String != "active" {
 		return NotSubscribed, nil
+	}
+	if newSince.Valid && !joinedSince(sub.SubscribedAt.String, newSince.String) {
+		return JoinedBefore, nil
 	}
 	return "", nil
 }
@@ -365,7 +371,7 @@ func (s *SequenceService) StartSequenceByID(ctx context.Context, contactID strin
 		return nil
 	}
 	// Who may start it: StartRefusal, the check every start goes through.
-	if reason, err := StartRefusal(ctx, s.db, contactID, sequence.SequenceType.String, sequence.ListID, sequence.ExitTags); err != nil {
+	if reason, err := StartRefusal(ctx, s.db, contactID, sequence.SequenceType.String, sequence.ListID, sequence.ExitTags, sequence.NewSince); err != nil {
 		return fmt.Errorf("sequence %s not started: %w", sequence.Slug, err)
 	} else if reason != "" {
 		logx.Infof("Contact %s not started on sequence %s: %s", contactID, sequence.Slug, reason)
