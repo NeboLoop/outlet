@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +35,9 @@ func TestMCP_NewSubscribersOnly(t *testing.T) {
 	f.ok("email", map[string]any{"resource": "sequence", "action": "get", "id": "seq"}, &got)
 	assert.Equal(t, updated, got)
 
-	f.exec(`INSERT INTO list_subscribers (id, list_id, contact_id, status, subscribed_at) VALUES ('s-new', ?, 'new', 'active', ?)`, list, got.NewSince)
+	since, err := time.Parse(time.DateTime, got.NewSince)
+	require.NoError(t, err)
+	f.exec(`INSERT INTO list_subscribers (id, list_id, contact_id, status, subscribed_at) VALUES ('s-new', ?, 'new', 'active', ?)`, list, since.Add(time.Second).Format(time.DateTime))
 	enrolled := func(contact string) int {
 		var n int
 		require.NoError(t, f.store.GetDB().QueryRow(`SELECT COUNT(*) FROM contact_sequence_state WHERE contact_id = ? AND sequence_id = 'seq'`, contact).Scan(&n))
@@ -50,4 +54,38 @@ func TestMCP_NewSubscribersOnly(t *testing.T) {
 	var active, flag int
 	require.NoError(t, f.store.GetDB().QueryRow(`SELECT is_active, new_subscribers_only FROM email_sequences WHERE id = 'reach'`).Scan(&active, &flag))
 	assert.Zero(t, active+flag, "a refused update changes nothing")
+}
+
+// Turning a sequence on for new subscribers only is one save: the setting,
+// the turn-on and the exit tags are kept together or not at all. When a part
+// of the save fails, the sequence is not left on without its moment
+// (new_since), when every contact on its list would start it.
+func TestMCP_NewSubscribersOnlyTurnOnIsOneSave(t *testing.T) {
+	f := alpha(t)
+	list := f.list("alpha")
+	f.exec(`INSERT INTO email_sequences (id, org_id, list_id, slug, name, trigger_event, is_active) VALUES ('seq', 'alpha-id', ?, 'remind', 'Remind', 'manual', 0)`, list)
+	// The exit tags cannot be saved.
+	f.exec(`CREATE TRIGGER exit_tags_down BEFORE UPDATE OF exit_tags ON email_sequences BEGIN SELECT RAISE(ABORT, 'exit tags down'); END`)
+
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "active": true, "new_subscribers_only": true, "exit_tags": []string{"customer"}})
+	require.True(t, isErr, text)
+	var active, flag int
+	var since sql.NullString
+	require.NoError(t, f.store.GetDB().QueryRow(`SELECT is_active, new_subscribers_only, new_since FROM email_sequences WHERE id = 'seq'`).Scan(&active, &flag, &since))
+	assert.Zero(t, active, "a save that failed turned the sequence on")
+	assert.Zero(t, flag, "a save that failed kept new subscribers only")
+	assert.False(t, since.Valid, "a save that failed stamped new_since %q", since.String)
+
+	// Saved whole, it is on with its moment.
+	f.exec(`DROP TRIGGER exit_tags_down`)
+	var updated struct {
+		Active   bool     `json:"active"`
+		NewOnly  bool     `json:"new_subscribers_only"`
+		NewSince string   `json:"new_since"`
+		ExitTags []string `json:"exit_tags"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "active": true, "new_subscribers_only": true, "exit_tags": []string{"customer"}}, &updated)
+	assert.True(t, updated.Active && updated.NewOnly, "%+v", updated)
+	assert.NotEmpty(t, updated.NewSince)
+	assert.Equal(t, []string{"customer"}, updated.ExitTags)
 }

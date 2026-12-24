@@ -996,6 +996,29 @@ func (q *Queries) ListListSubscribersForExport(ctx context.Context, arg ListList
 	return items, nil
 }
 
+const moveSubscriptionStartEarlier = `-- name: MoveSubscriptionStartEarlier :exec
+UPDATE list_subscribers SET subscribed_at = CAST(?1 AS TEXT)
+WHERE list_id = ?2 AND contact_id = ?3
+  AND (subscribed_at IS NULL OR julianday(CAST(?1 AS TEXT)) < julianday(subscribed_at))
+`
+
+type MoveSubscriptionStartEarlierParams struct {
+	SubscribedAt string `json:"subscribed_at"`
+	ListID       int64  `json:"list_id"`
+	ContactID    string `json:"contact_id"`
+}
+
+// A subscription starts no later than when the person signed up with the
+// caller (the SDK subscribe's subscribed_at): one made later by any other
+// way in (an admin add, an import, the public page, list.subscribe), which
+// starts at its own moment, moves back to it, so a sequence for new
+// subscribers only never counts a person who signed up before it was
+// turned on. Never moves a start later.
+func (q *Queries) MoveSubscriptionStartEarlier(ctx context.Context, arg MoveSubscriptionStartEarlierParams) error {
+	_, err := q.db.ExecContext(ctx, moveSubscriptionStartEarlier, arg.SubscribedAt, arg.ListID, arg.ContactID)
+	return err
+}
+
 const removeSubscriberFromList = `-- name: RemoveSubscriberFromList :exec
 DELETE FROM list_subscribers
 WHERE list_id = ?1 AND contact_id = ?2
@@ -1035,7 +1058,7 @@ type SubscribeToListParams struct {
 // confirmation (SubscribeToListPending, then ConfirmListSubscription)
 // subscribes them again. A new subscription starts at subscribed_at when
 // given (when the person signed up with the caller), else now; an existing
-// one keeps its own.
+// one keeps its own (MoveSubscriptionStartEarlier moves it back).
 func (q *Queries) SubscribeToList(ctx context.Context, arg SubscribeToListParams) (ListSubscriber, error) {
 	row := q.db.QueryRowContext(ctx, subscribeToList,
 		arg.ID,

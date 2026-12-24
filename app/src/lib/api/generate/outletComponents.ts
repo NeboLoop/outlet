@@ -2603,7 +2603,7 @@ export interface SubscribeRequest {
 	name?: string
 	custom_fields?: { [key: string]: string }
 	language?: string // BCP 47 tag (es, pt-BR): picks each email's translation
-	subscribed_at?: string // RFC 3339: when the person signed up with you; a new subscription starts then (never later than now), an existing one keeps its own
+	subscribed_at?: string // RFC 3339: when the person signed up with you; the subscription starts then (never later than now): a new one, or an existing one that started later
 }
 export interface SubscribeRequestParams {
 }

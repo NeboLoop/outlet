@@ -120,6 +120,16 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 		l.Infof("Previously unsubscribed, not subscribed again: %s to list %s", req.Email, req.Slug)
 		return &types.Response{Success: true, Message: "Previously unsubscribed"}, nil
 	}
+	// A subscription the person has starts no later than when they signed up
+	// with the caller: one made since by another way in moves back to it.
+	if err == nil && subscribedAt.Valid {
+		if err := l.svcCtx.DB.MoveSubscriptionStartEarlier(l.ctx, db.MoveSubscriptionStartEarlierParams{
+			SubscribedAt: subscribedAt.String, ListID: list.ID, ContactID: contact.ID,
+		}); err != nil {
+			l.Errorf("Failed to date the subscription: %v", err)
+			return &types.Response{Success: false, Message: "Failed to subscribe"}, nil
+		}
+	}
 
 	// Handle double opt-in if enabled
 	if list.DoubleOptin.Valid && list.DoubleOptin.Int64 == 1 {
@@ -320,10 +330,10 @@ func (l *SubscribeToListLogic) SubscribeToList(req *types.SubscribeRequest) (res
 	return &types.Response{Success: true, Message: "Subscribed"}, nil
 }
 
-// subscriptionStart is when a new subscription starts, as the database
-// keeps it (UTC): the subscribe's subscribed_at (RFC 3339, when the person
-// signed up with the caller), never later than now; none (NULL, now) when it
-// is not given.
+// subscriptionStart is when the subscription starts, as the database keeps
+// it (UTC): the subscribe's subscribed_at (RFC 3339, when the person signed
+// up with the caller), never later than now; none (NULL: a new one starts
+// now, an existing one keeps its own) when it is not given.
 func subscriptionStart(subscribedAt string, now time.Time) (sql.NullString, error) {
 	if strings.TrimSpace(subscribedAt) == "" {
 		return sql.NullString{}, nil

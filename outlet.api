@@ -1013,7 +1013,7 @@ type (
 		Name         string            `json:"name,optional"`
 		CustomFields map[string]string `json:"custom_fields,optional"`
 		Language     string            `json:"language,optional"` // BCP 47 tag (es, pt-BR): picks each email's translation
-		SubscribedAt string            `json:"subscribed_at,optional"` // RFC 3339: when the person signed up with you; a new subscription starts then (never later than now), an existing one keeps its own
+		SubscribedAt string            `json:"subscribed_at,optional"` // RFC 3339: when the person signed up with you; the subscription starts then (never later than now): a new one, or an existing one that started later
 	}
 	// ========== Webhook Types ==========
 	StripeWebhookPath {

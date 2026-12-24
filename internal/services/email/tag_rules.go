@@ -41,13 +41,13 @@ func ExitTags(stored string) []string {
 
 // SetExitTags saves the tags that end a contact's run of the sequence, and
 // returns them as kept.
-func SetExitTags(ctx context.Context, store *db.Store, sequenceID string, tags []string) ([]string, error) {
+func SetExitTags(ctx context.Context, q db.Querier, sequenceID string, tags []string) ([]string, error) {
 	tags = CleanTags(tags)
 	raw, err := json.Marshal(tags)
 	if err != nil {
 		return nil, err
 	}
-	if err := store.SetSequenceExitTags(ctx, db.SetSequenceExitTagsParams{ID: sequenceID, ExitTags: string(raw)}); err != nil {
+	if err := q.SetSequenceExitTags(ctx, db.SetSequenceExitTagsParams{ID: sequenceID, ExitTags: string(raw)}); err != nil {
 		return nil, fmt.Errorf("save exit tags: %w", err)
 	}
 	return tags, nil

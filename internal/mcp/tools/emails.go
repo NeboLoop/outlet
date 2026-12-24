@@ -186,7 +186,7 @@ SEQUENCE RESOURCE:
 - sequence.list: List sequences (optional: list_id filter)
 - sequence.get: Get a sequence with its emails (requires: id)
 - sequence.update: Update a sequence (requires: id; optional: name, trigger_event, sequence_type, active, exit_tags, new_subscribers_only)
-A sequence for new subscribers only starts only for people whose subscription to its list began at or after its new_since: the moment it was turned on with the setting, stamped then and kept while it is turned off and on again. Everyone on the list before then never starts it, by a rule or by hand. sequence.get shows new_subscribers_only and new_since.
+A sequence for new subscribers only starts only for people whose subscription to its list began after the second of its new_since: the moment it was turned on with the setting, stamped then and kept while it is turned off and on again. Everyone on the list before then never starts it, by a rule or by hand. sequence.get shows new_subscribers_only and new_since.
 - sequence.delete: Delete a sequence (requires: id)
 - sequence.stats: Get sequence statistics (requires: id)
 
@@ -1207,7 +1207,14 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		}
 	}
 
-	err = toolCtx.DB().UpdateSequence(ctx, db.UpdateSequenceParams{
+	// One save: turned on with new subscribers only, it is stamped in the
+	// same transaction, and a failure changes nothing.
+	var setExitTags *[]string
+	if input.ExitTags != nil {
+		tags := []string(input.ExitTags)
+		setExitTags = &tags
+	}
+	savedTags, err := email.SaveSequence(ctx, toolCtx.DB(), db.UpdateSequenceParams{
 		ID:           input.ID,
 		Name:         name,
 		TriggerEvent: triggerEvent,
@@ -1215,20 +1222,13 @@ func handleSequenceUpdate(ctx context.Context, toolCtx *mcpctx.ToolContext, inpu
 		IsActive:     sql.NullInt64{Int64: boolToInt64(active), Valid: true},
 		SendHour:     seq.SendHour,
 		SendTimezone: seq.SendTimezone,
-	})
+	}, input.NewSubscribersOnly, setExitTags)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to update sequence: %w", err)
 	}
 	exitTags := email.ExitTags(seq.ExitTags)
-	if input.ExitTags != nil {
-		if exitTags, err = email.SetExitTags(ctx, toolCtx.DB(), seq.ID, input.ExitTags); err != nil {
-			return nil, nil, err
-		}
-	}
-	if input.NewSubscribersOnly != nil {
-		if _, err := email.SetNewSubscribersOnly(ctx, toolCtx.DB(), seq.ID, *input.NewSubscribersOnly); err != nil {
-			return nil, nil, err
-		}
+	if setExitTags != nil {
+		exitTags = savedTags
 	}
 	// As kept, new_since stamped when it was turned on with the setting.
 	saved, err := toolCtx.DB().GetSequenceByID(ctx, seq.ID)

@@ -130,7 +130,9 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		}
 	}
 
-	err = l.svcCtx.DB.UpdateSequence(l.ctx, db.UpdateSequenceParams{
+	// One save: turned on with new subscribers only, it is stamped in the
+	// same transaction, and a failure changes nothing.
+	savedTags, err := email.SaveSequence(l.ctx, l.svcCtx.DB, db.UpdateSequenceParams{
 		ID:                     req.Id,
 		Name:                   name,
 		TriggerEvent:           triggerEvent,
@@ -140,21 +142,14 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		SequenceType:           sequenceType,
 		OnCompletionSequenceID: onCompletionSequenceId,
 		ListID:                 listID,
-	})
+	}, req.NewSubscribersOnly, req.ExitTags)
 	if err != nil {
 		l.Errorf("Failed to update sequence %s: %v", req.Id, err)
 		return nil, err
 	}
 	exitTags := email.ExitTags(sequence.ExitTags)
 	if req.ExitTags != nil {
-		if exitTags, err = email.SetExitTags(l.ctx, l.svcCtx.DB, sequence.ID, *req.ExitTags); err != nil {
-			return nil, err
-		}
-	}
-	if req.NewSubscribersOnly != nil {
-		if _, err := email.SetNewSubscribersOnly(l.ctx, l.svcCtx.DB, sequence.ID, *req.NewSubscribersOnly); err != nil {
-			return nil, err
-		}
+		exitTags = savedTags
 	}
 	// As kept, new_since stamped when it was turned on with the setting.
 	saved, err := l.svcCtx.DB.GetSequenceByID(l.ctx, sequence.ID)

@@ -11,8 +11,9 @@ import (
 )
 
 // A sequence for new subscribers only starts for a contact only when their
-// subscription to its list began at or after new_since, the moment it was
-// turned on with the setting. Everyone on the list before then never starts
+// subscription to its list began after the second of new_since, the moment
+// it was turned on with the setting (both kept to the second: one that began
+// in that same second may have come before it). Everyone on the list before then never starts
 // it, by its tag rule or by hand, however often they are tagged later; one
 // who joined since starts it once, and its exit tags end it as before. The
 // moment is stamped when the sequence is turned on (setting it on a
@@ -29,6 +30,7 @@ func TestNewSubscribersOnlyStartsOnlyThoseWhoJoinedSinceItWasTurnedOn(t *testing
 		`INSERT INTO contacts (id, org_id, name, email, email_verified) VALUES
 			('old', 'org-a', 'Old', 'old@x.example', 1),
 			('edge', 'org-a', 'Edge', 'edge@x.example', 1),
+			('same', 'org-a', 'Same', 'same@x.example', 1),
 			('new', 'org-a', 'New', 'new@x.example', 1)`,
 		`INSERT INTO list_subscribers (id, list_id, contact_id, status, subscribed_at) VALUES ('s-old', 1, 'old', 'active', '2026-01-01 00:00:00')`,
 		`INSERT INTO email_sequences (id, org_id, list_id, slug, name, trigger_event, is_active, exit_tags) VALUES
@@ -103,19 +105,21 @@ func TestNewSubscribersOnlyStartsOnlyThoseWhoJoinedSinceItWasTurnedOn(t *testing
 		t.Fatalf("new_since %q: %v", since.String, err)
 	}
 
-	// Edge joined a second before it was turned on; new joins now.
-	if _, err := conn.Exec(`INSERT INTO list_subscribers (id, list_id, contact_id, status, subscribed_at) VALUES ('s-edge', 1, 'edge', 'active', ?)`,
-		at.Add(-time.Second).Format(time.DateTime)); err != nil {
+	// Edge joined a second before it was turned on, same in the second it
+	// was turned on; new joins a second after.
+	if _, err := conn.Exec(`INSERT INTO list_subscribers (id, list_id, contact_id, status, subscribed_at) VALUES ('s-edge', 1, 'edge', 'active', ?), ('s-same', 1, 'same', 'active', ?)`,
+		at.Add(-time.Second).Format(time.DateTime), at.Format(time.DateTime)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubscribeToList(ctx, db.SubscribeToListParams{ID: "s-new", ListID: 1, ContactID: "new"}); err != nil {
+	if _, err := store.SubscribeToList(ctx, db.SubscribeToListParams{ID: "s-new", ListID: 1, ContactID: "new",
+		SubscribedAt: sql.NullString{String: at.Add(time.Second).Format(time.DateTime), Valid: true}}); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, c := range []string{"old", "edge", "new"} {
+	for _, c := range []string{"old", "edge", "same", "new"} {
 		tag(c, "pay-step")
 	}
-	for c, want := range map[string]int{"old": 0, "edge": 0, "new": 1} {
+	for c, want := range map[string]int{"old": 0, "edge": 0, "same": 0, "new": 1} {
 		if got := runs(c); got != want {
 			t.Errorf("%s: %d runs of the sequence, want %d", c, got, want)
 		}

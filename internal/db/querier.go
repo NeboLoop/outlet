@@ -752,6 +752,13 @@ type Querier interface {
 	// whole. Sent history, replies, prospects and campaigns stay with the old
 	// brand.
 	MoveOutreachDomainToBrand(ctx context.Context, arg MoveOutreachDomainToBrandParams) (int64, error)
+	// A subscription starts no later than when the person signed up with the
+	// caller (the SDK subscribe's subscribed_at): one made later by any other
+	// way in (an admin add, an import, the public page, list.subscribe), which
+	// starts at its own moment, moves back to it, so a sequence for new
+	// subscribers only never counts a person who signed up before it was
+	// turned on. Never moves a start later.
+	MoveSubscriptionStartEarlier(ctx context.Context, arg MoveSubscriptionStartEarlierParams) error
 	// The oldest approved outreach email due on this mailbox, whose person is
 	// still in an active sequence (or which answers a reply).
 	NextOutreachForMailbox(ctx context.Context, arg NextOutreachForMailboxParams) (NextOutreachForMailboxRow, error)
@@ -882,7 +889,7 @@ type Querier interface {
 	// confirmation (SubscribeToListPending, then ConfirmListSubscription)
 	// subscribes them again. A new subscription starts at subscribed_at when
 	// given (when the person signed up with the caller), else now; an existing
-	// one keeps its own.
+	// one keeps its own (MoveSubscriptionStartEarlier moves it back).
 	SubscribeToList(ctx context.Context, arg SubscribeToListParams) (ListSubscriber, error)
 	// A new subscription starts at subscribed_at when given, else now (as
 	// SubscribeToList); an existing one keeps its own.
