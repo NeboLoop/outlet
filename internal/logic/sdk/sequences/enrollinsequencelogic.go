@@ -106,7 +106,7 @@ func Enroll(ctx context.Context, svcCtx *svc.ServiceContext, orgID string, req *
 	}
 
 	// Who may start it: the same check as every other start.
-	reason, err := email.StartRefusal(ctx, svcCtx.DB, contact.ID, sequence.SequenceType.String, sequence.ListID, sequence.ExitTags)
+	reason, err := email.StartRefusal(ctx, svcCtx.DB, contact.ID, sequence.SequenceType.String, sequence.ListID, sequence.ExitTags, sequence.NewSince)
 	if err != nil {
 		l.Errorf("Enrollment check: %v", err)
 		return &types.EnrollSequenceResponse{Success: false}, fmt.Errorf("failed to enroll in sequence")

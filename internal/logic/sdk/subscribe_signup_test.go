@@ -22,7 +22,10 @@ import (
 // double opt-in list "confirmed", each with an "On signup" autoresponder.
 func newSubscribeHarness(t *testing.T) (*sql.DB, *svc.ServiceContext, context.Context) {
 	t.Helper()
-	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "outlet.db")+"?_pragma=foreign_keys(1)")
+	// Opened as the service opens it (svc.NewServiceContext): a double
+	// opt-in's confirmation is sent in the background and writes while the
+	// next subscribe does.
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "outlet.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 	require.NoError(t, migrations.Run(conn, nil))

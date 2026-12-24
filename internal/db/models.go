@@ -403,6 +403,8 @@ type EmailSequence struct {
 	TrackOpens             int64          `json:"track_opens"`
 	TrackClicks            int64          `json:"track_clicks"`
 	ExitTags               string         `json:"exit_tags"`
+	NewSubscribersOnly     int64          `json:"new_subscribers_only"`
+	NewSince               sql.NullString `json:"new_since"`
 	AuthoredBy             string         `json:"authored_by"`
 }
 

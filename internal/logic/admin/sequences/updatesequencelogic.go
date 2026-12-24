@@ -7,6 +7,7 @@ import (
 
 	"github.com/outlet-sh/outlet/internal/access"
 	"github.com/outlet-sh/outlet/internal/db"
+	"github.com/outlet-sh/outlet/internal/errorx"
 	"github.com/outlet-sh/outlet/internal/services/email"
 	"github.com/outlet-sh/outlet/internal/svc"
 	"github.com/outlet-sh/outlet/internal/types"
@@ -121,7 +122,17 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		}
 	}
 
-	err = l.svcCtx.DB.UpdateSequence(l.ctx, db.UpdateSequenceParams{
+	// New subscribers only needs a list to join: checked before anything is
+	// saved, so a refusal changes nothing.
+	if req.NewSubscribersOnly != nil {
+		if err := email.CheckNewSubscribersOnly(sequenceType.String, listID, *req.NewSubscribersOnly); err != nil {
+			return nil, errorx.NewBadRequestError(err.Error())
+		}
+	}
+
+	// One save: turned on with new subscribers only, it is stamped in the
+	// same transaction, and a failure changes nothing.
+	savedTags, err := email.SaveSequence(l.ctx, l.svcCtx.DB, db.UpdateSequenceParams{
 		ID:                     req.Id,
 		Name:                   name,
 		TriggerEvent:           triggerEvent,
@@ -131,16 +142,19 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		SequenceType:           sequenceType,
 		OnCompletionSequenceID: onCompletionSequenceId,
 		ListID:                 listID,
-	})
+	}, req.NewSubscribersOnly, req.ExitTags)
 	if err != nil {
 		l.Errorf("Failed to update sequence %s: %v", req.Id, err)
 		return nil, err
 	}
 	exitTags := email.ExitTags(sequence.ExitTags)
 	if req.ExitTags != nil {
-		if exitTags, err = email.SetExitTags(l.ctx, l.svcCtx.DB, sequence.ID, *req.ExitTags); err != nil {
-			return nil, err
-		}
+		exitTags = savedTags
+	}
+	// As kept, new_since stamped when it was turned on with the setting.
+	saved, err := l.svcCtx.DB.GetSequenceByID(l.ctx, sequence.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	var listIDStr string
@@ -195,6 +209,8 @@ func (l *UpdateSequenceLogic) UpdateSequence(req *types.UpdateSequenceRequest) (
 		OnCompletionSequenceId:   respOnCompletionSequenceId,
 		OnCompletionSequenceName: respOnCompletionSequenceName,
 		ExitTags:                 exitTags,
+		NewSubscribersOnly:       saved.NewSubscribersOnly == 1,
+		NewSince:                 saved.NewSince.String,
 		CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 	}, nil
 }

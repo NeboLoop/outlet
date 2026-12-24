@@ -65,16 +65,29 @@ WHERE id = sqlc.arg(id);
 -- Never reactivates an unsubscribed subscriber: that one stays unsubscribed
 -- (status 'unsubscribed' comes back). Only a fresh double opt-in
 -- confirmation (SubscribeToListPending, then ConfirmListSubscription)
--- subscribes them again.
+-- subscribes them again. A new subscription starts at subscribed_at when
+-- given (when the person signed up with the caller), else now; an existing
+-- one keeps its own (MoveSubscriptionStartEarlier moves it back).
 INSERT INTO list_subscribers (
     id, list_id, contact_id, status, subscribed_at
 ) VALUES (
-    sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'active', datetime('now')
+    sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'active', COALESCE(CAST(sqlc.narg(subscribed_at) AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE WHEN list_subscribers.status = 'unsubscribed' THEN 'unsubscribed' ELSE 'active' END,
     unsubscribed_at = CASE WHEN list_subscribers.status = 'unsubscribed' THEN list_subscribers.unsubscribed_at ELSE NULL END
 RETURNING *;
+
+-- name: MoveSubscriptionStartEarlier :exec
+-- A subscription starts no later than when the person signed up with the
+-- caller (the SDK subscribe's subscribed_at): one made later by any other
+-- way in (an admin add, an import, the public page, list.subscribe), which
+-- starts at its own moment, moves back to it, so a sequence for new
+-- subscribers only never counts a person who signed up before it was
+-- turned on. Never moves a start later.
+UPDATE list_subscribers SET subscribed_at = CAST(sqlc.arg(subscribed_at) AS TEXT)
+WHERE list_id = sqlc.arg(list_id) AND contact_id = sqlc.arg(contact_id)
+  AND (subscribed_at IS NULL OR julianday(CAST(sqlc.arg(subscribed_at) AS TEXT)) < julianday(subscribed_at));
 
 -- name: UnsubscribeFromList :exec
 UPDATE list_subscribers
@@ -112,11 +125,13 @@ WHERE list_id = sqlc.arg(list_id)
   AND (sqlc.arg(filter_status) IS NULL OR sqlc.arg(filter_status) = '' OR status = sqlc.arg(filter_status));
 
 -- name: SubscribeToListPending :one
+-- A new subscription starts at subscribed_at when given, else now (as
+-- SubscribeToList); an existing one keeps its own.
 INSERT INTO list_subscribers (
-    id, list_id, contact_id, status, verification_token, verification_sent_at
+    id, list_id, contact_id, status, verification_token, verification_sent_at, subscribed_at
 ) VALUES (
     sqlc.arg(id), sqlc.arg(list_id), sqlc.arg(contact_id), 'pending',
-    sqlc.arg(verification_token), datetime('now')
+    sqlc.arg(verification_token), datetime('now'), COALESCE(CAST(sqlc.narg(subscribed_at) AS TEXT), datetime('now'))
 )
 ON CONFLICT (list_id, contact_id) DO UPDATE
 SET status = CASE

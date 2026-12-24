@@ -137,6 +137,8 @@ func (l *GetSequenceLogic) GetSequence(req *types.GetSequenceRequest) (resp *typ
 			OnCompletionSequenceName: onCompletionSequenceName,
 			EntryRules:               entryRules,
 			ExitTags:                 email.ExitTags(sequence.ExitTags),
+			NewSubscribersOnly:       sequence.NewSubscribersOnly == 1,
+			NewSince:                 sequence.NewSince.String,
 			CreatedAt:                utils.FormatNullString(sequence.CreatedAt),
 		},
 		Templates: templateInfos,
