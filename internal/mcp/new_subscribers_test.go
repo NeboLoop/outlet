@@ -89,3 +89,32 @@ func TestMCP_NewSubscribersOnlyTurnOnIsOneSave(t *testing.T) {
 	assert.NotEmpty(t, updated.NewSince)
 	assert.Equal(t, []string{"customer"}, updated.ExitTags)
 }
+
+// new_subscribers_only sent as a string ("true", "false"), as a client
+// whose tool list predates the field sends every value it does not know,
+// is taken as the boolean it says; anything else is refused and changes
+// nothing.
+func TestMCP_NewSubscribersOnlyAsAString(t *testing.T) {
+	f := alpha(t)
+	list := f.list("alpha")
+	f.exec(`INSERT INTO email_sequences (id, org_id, list_id, slug, name, trigger_event, is_active) VALUES ('seq', 'alpha-id', ?, 'remind', 'Remind', 'manual', 0)`, list)
+
+	var updated struct {
+		Active   bool   `json:"active"`
+		NewOnly  bool   `json:"new_subscribers_only"`
+		NewSince string `json:"new_since"`
+	}
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "new_subscribers_only": "true"}, &updated)
+	assert.True(t, updated.NewOnly, "%+v", updated)
+	assert.False(t, updated.Active)
+	assert.Empty(t, updated.NewSince, "set while off: nothing stamped")
+
+	text, isErr := f.call("mike", "s1", "email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "new_subscribers_only": "maybe"})
+	require.True(t, isErr, text)
+	var flag int
+	require.NoError(t, f.store.GetDB().QueryRow(`SELECT new_subscribers_only FROM email_sequences WHERE id = 'seq'`).Scan(&flag))
+	assert.Equal(t, 1, flag, "a refused update changes nothing")
+
+	f.ok("email", map[string]any{"resource": "sequence", "action": "update", "id": "seq", "new_subscribers_only": "false"}, &updated)
+	assert.False(t, updated.NewOnly, "%+v", updated)
+}
